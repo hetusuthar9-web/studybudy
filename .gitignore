@@ -1,0 +1,20 @@
+# Virtual Environment
+venv/
+env/
+.venv/
+
+# Environment Variables
+.env
+
+# Python Cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.sqlite3-journal
+
+# Outputs & Scratch
+outputs/*.pptx
+outputs/*.docx
+database/*-shm
+database/*-wal
+scratch/

@@ -1,0 +1,3747 @@
+/**
+ * StudyBuddy Frontend JavaScript State & API Controller
+ * 100% Native Web App — Zero Streamlit Quirks
+ */
+
+let currentTab = 'dashboard';
+let activeSessionId = null;
+let currentPageNumber = 6;
+let totalPages = 55;
+let autoSaveTimer = null;
+
+// PDF.js & Tree State
+if (window.pdfjsLib) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+let currentPdfDoc = null;
+let currentPdfUrl = null;
+let activeRenderTask = null;
+let currentZoomScale = 1.0;
+let isAutoFit = true;
+let treeExpandedNodes = new Set();
+
+// Timer State
+let timerInterval = null;
+let timerSecondsRemaining = 50 * 60;
+let isTimerRunning = false;
+let currentTimerModeMinutes = 50;
+
+// Initialize on Load
+document.addEventListener('DOMContentLoaded', () => {
+  // Sync tab from URL hash if present
+  const hash = window.location.hash.replace('#', '');
+  if (hash && document.getElementById(`tab-${hash}`)) {
+    switchTab(hash);
+  } else {
+    switchTab('dashboard');
+  }
+
+  // Load Data
+  loadExamRadar();
+  loadCourseTree();
+  loadActiveWorkspace();
+  loadTasks();
+  loadFocusStats();
+  updateAudioUI();
+  if (typeof loadEyeCarePrefs === 'function') loadEyeCarePrefs();
+  if (typeof setupPdfZoomInteractions === 'function') setupPdfZoomInteractions();
+  renderFormulaLive();
+  updateClock();
+  setInterval(updateClock, 60000);
+});
+
+// ----------------------------------------------------------------------------
+// Mobile Responsive Drawer & Navigation
+// ----------------------------------------------------------------------------
+function toggleMobileSidebar(force) {
+  const sidebar = document.getElementById('main-sidebar');
+  const backdrop = document.getElementById('mobile-sidebar-backdrop');
+  if (!sidebar) return;
+  const isClosed = sidebar.classList.contains('-translate-x-full');
+  const shouldOpen = typeof force === 'boolean' ? force : isClosed;
+  if (shouldOpen) {
+    sidebar.classList.remove('-translate-x-full');
+    if (backdrop) backdrop.classList.remove('hidden');
+  } else {
+    sidebar.classList.add('-translate-x-full');
+    if (backdrop) backdrop.classList.add('hidden');
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Tab Switching
+// ----------------------------------------------------------------------------
+function switchTab(tabId) {
+  currentTab = tabId;
+  window.location.hash = tabId;
+
+  // Toggle pane visibility
+  document.querySelectorAll('.tab-pane').forEach(el => el.classList.add('hidden'));
+  const activePane = document.getElementById(`tab-${tabId}`);
+  if (activePane) activePane.classList.remove('hidden');
+
+  // Highlight sidebar item
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.classList.remove('bg-indigo-600/15', 'text-white', 'border-l-2', 'border-indigo-500');
+    btn.classList.add('text-zinc-350');
+  });
+  const activeBtn = document.getElementById(`nav-${tabId}`);
+  if (activeBtn) {
+    activeBtn.classList.add('bg-indigo-600/15', 'text-white', 'border-l-2', 'border-indigo-500');
+  }
+
+  // Close mobile sidebar on navigation
+  if (window.innerWidth < 768) {
+    toggleMobileSidebar(false);
+  }
+
+  // Re-render icons if needed
+  if (window.lucide) lucide.createIcons();
+
+  if (tabId === 'workspace') {
+    loadCourseTree();
+    loadActiveWorkspace();
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Clock & IST Time
+// ----------------------------------------------------------------------------
+function updateClock() {
+  const options = { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true, month: 'short', day: 'numeric' };
+  const formatter = new Intl.DateTimeFormat('en-IN', options);
+  const el = document.getElementById('ist-clock');
+  if (el) el.textContent = 'IST ' + formatter.format(new Date());
+}
+
+// ----------------------------------------------------------------------------
+// Top HUD & Exam Radar
+// ----------------------------------------------------------------------------
+async function loadExamRadar() {
+  try {
+    const res = await fetch('/api/exam/active');
+    const data = await res.json();
+    if (!data.exam) return;
+
+    const exam = data.exam;
+    document.getElementById('hud-subject').textContent = exam.subject;
+    document.getElementById('hud-exam-title').textContent = exam.exam_title;
+    document.getElementById('hud-exam-date').textContent = exam.exam_date;
+
+    const daysLeft = data.days_left;
+    const effectiveDays = data.effective_days;
+    const holidaysCount = data.holidays ? data.holidays.length : 0;
+
+    let pillText = `⏳ ${daysLeft} DAYS LEFT`;
+    if (daysLeft === 0) pillText = "🔥 EXAM TODAY";
+    else if (daysLeft < 3) pillText = `🚨 ${daysLeft} DAYS LEFT`;
+    else if (daysLeft <= 7) pillText = `⚠️ ${daysLeft} DAYS LEFT`;
+
+    document.getElementById('hud-days-pill').textContent = pillText;
+    document.getElementById('hud-effective-days').textContent = `${effectiveDays}d focused study (${holidaysCount} offs)`;
+
+    // Pre-populate target exam form
+    document.getElementById('target-subject').value = exam.subject;
+    document.getElementById('target-exam-title').value = exam.exam_title;
+    document.getElementById('target-exam-date').value = exam.exam_date;
+    document.getElementById('target-exam-time').value = exam.exam_time;
+    document.getElementById('target-syllabus').value = exam.syllabus_topics || '';
+  } catch (err) {
+    console.error('Failed to load exam radar:', err);
+  }
+}
+
+async function saveTargetExam() {
+  const subject = document.getElementById('target-subject').value;
+  const exam_title = document.getElementById('target-exam-title').value;
+  const exam_date = document.getElementById('target-exam-date').value;
+  const exam_time = document.getElementById('target-exam-time').value;
+  const syllabus_topics = document.getElementById('target-syllabus').value;
+
+  if (!subject || !exam_date) {
+    alert('Please enter subject and date.');
+    return;
+  }
+
+  const res = await fetch('/api/exam/set', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ subject, exam_title, exam_date, exam_time, syllabus_topics })
+  });
+  if (res.ok) {
+    alert('✅ Exam schedule saved! HUD bar updated.');
+    loadExamRadar();
+  }
+}
+
+async function toggleStrategyModal() {
+  const modal = document.getElementById('modal-strategy');
+  if (modal.classList.contains('hidden')) {
+    modal.classList.remove('hidden');
+    document.getElementById('strategy-content').textContent = 'Loading tactical 2-hour battle plan from Gemini...';
+    try {
+      const res = await fetch('/api/exam/strategy');
+      const data = await res.json();
+      document.getElementById('strategy-content').textContent = data.strategy;
+    } catch (e) {
+      document.getElementById('strategy-content').textContent = 'Could not load strategy: ' + e;
+    }
+  } else {
+    modal.classList.add('hidden');
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Persistent Assignment Workspace (1:1 Visual PDF Page & 3-Column Cockpit)
+// ----------------------------------------------------------------------------
+async function loadActiveWorkspace(pageOverride = null) {
+  try {
+    let url = '/api/workspace/active';
+    if (pageOverride) url += `?page=${pageOverride}`;
+
+    const res = await fetch(url);
+    const data = await res.json();
+    if (!data.session) return;
+
+    activeSessionId = data.session.id;
+    totalPages = data.session.total_pages || 1;
+    currentPageNumber = data.page.page_number || 1;
+
+    // Update Dashboard card
+    const dashTitle = document.getElementById('dash-assign-title');
+    if (dashTitle) dashTitle.textContent = data.session.title;
+    const dashSubject = document.getElementById('dash-assign-subject');
+    if (dashSubject) dashSubject.textContent = `${data.session.subject} • ${totalPages} Discrete Pages`;
+    const pct = Math.round((currentPageNumber / totalPages) * 100);
+    const dashPage = document.getElementById('dash-assign-page');
+    if (dashPage) dashPage.textContent = `Page ${currentPageNumber} of ${totalPages} (${pct}%)`;
+    const dashBar = document.getElementById('dash-assign-bar');
+    if (dashBar) dashBar.style.width = `${pct}%`;
+    const badgePage = document.getElementById('badge-page-indicator');
+    if (badgePage) badgePage.textContent = `P${currentPageNumber}/${totalPages}`;
+
+    // Update Workspace Tab Header
+    const wsTitle = document.getElementById('ws-title');
+    if (wsTitle) wsTitle.textContent = data.session.title;
+    const wsSubPill = document.getElementById('ws-subject-pill');
+    if (wsSubPill) wsSubPill.textContent = data.session.subject;
+    const wsPageInd = document.getElementById('ws-page-indicator');
+    if (wsPageInd) wsPageInd.textContent = `Page ${currentPageNumber} of ${totalPages} (${pct}% Complete)`;
+    const wsTotalLabel = document.getElementById('ws-total-pages-label');
+    if (wsTotalLabel) wsTotalLabel.textContent = `/ ${totalPages}`;
+    
+    const jumpInput = document.getElementById('input-jump-page');
+    if (jumpInput) {
+      jumpInput.value = currentPageNumber;
+      jumpInput.max = totalPages;
+    }
+
+    const canvasTitle = document.getElementById('canvas-header-title');
+    if (canvasTitle) canvasTitle.textContent = `${data.session.subject} — Page ${currentPageNumber}`;
+    const canvasInfo = document.getElementById('canvas-page-info');
+    if (canvasInfo) canvasInfo.textContent = `Page ${currentPageNumber} / ${totalPages}`;
+
+    // Update Notes & Checkbox
+    const notesEditor = document.getElementById('ws-notes-editor');
+    if (notesEditor) notesEditor.value = data.page.student_notes || '';
+    const isCompleted = document.getElementById('ws-is-completed');
+    if (isCompleted) isCompleted.checked = Boolean(data.page.is_completed);
+
+    const prevBtn = document.getElementById('btn-prev-page');
+    if (prevBtn) prevBtn.disabled = (currentPageNumber <= 1);
+    const nextBtn = document.getElementById('btn-next-page');
+    if (nextBtn) nextBtn.disabled = (currentPageNumber >= totalPages);
+
+    const saveStatus = document.getElementById('ws-save-status');
+    if (saveStatus) saveStatus.textContent = `🛡️ Auto-saved at ${data.page.updated_at.slice(11, 19)}`;
+
+    // Sync Fullscreen Elements if Fullscreen Modal is Active
+    if (isFullscreenPdf) {
+      const fsPageInd = document.getElementById('fs-page-indicator');
+      if (fsPageInd) fsPageInd.textContent = `Page ${currentPageNumber} of ${totalPages}`;
+      const fsJump = document.getElementById('fs-jump-page');
+      if (fsJump) {
+        fsJump.value = currentPageNumber;
+        fsJump.max = totalPages;
+      }
+      const fsTotal = document.getElementById('fs-total-pages-label');
+      if (fsTotal) fsTotal.textContent = `/ ${totalPages}`;
+      const fsNotes = document.getElementById('fs-notes-editor');
+      if (fsNotes) fsNotes.value = data.page.student_notes || '';
+      const fsComp = document.getElementById('fs-is-completed');
+      if (fsComp) fsComp.checked = Boolean(data.page.is_completed);
+
+      if (data.session.has_pdf) {
+        renderFullscreenPdfPage();
+      }
+    }
+
+    // RENDER 1:1 VISUAL PDF PAGE VIA CANVAS
+    if (data.session.has_pdf && data.session.pdf_url) {
+      renderVisualPdfPage(data.session.pdf_url, currentPageNumber);
+    } else {
+      // Fallback text view
+      const canvas = document.getElementById('pdf-page-canvas');
+      const fallbackView = document.getElementById('fallback-text-view');
+      if (canvas) canvas.classList.add('hidden');
+      if (fallbackView) {
+        fallbackView.classList.remove('hidden');
+        fallbackView.textContent = data.page.content;
+      }
+    }
+  } catch (err) {
+    console.error('Failed to load active workspace:', err);
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 1:1 Visual PDF Page-by-Page Rendering Engine (Mozilla PDF.js Canvas)
+// ----------------------------------------------------------------------------
+async function renderVisualPdfPage(pdfUrl, pageNum) {
+  const canvas = document.getElementById('pdf-page-canvas');
+  const fallbackView = document.getElementById('fallback-text-view');
+  const spinner = document.getElementById('pdf-render-spinner');
+
+  if (!canvas || !window.pdfjsLib) return;
+
+  // Cancel prior in-flight render task (prevents RenderingCancelledException & overlaps)
+  if (activeRenderTask) {
+    try {
+      activeRenderTask.cancel();
+    } catch (e) {}
+    activeRenderTask = null;
+  }
+
+  if (spinner) spinner.classList.remove('hidden');
+
+  try {
+    if (currentPdfUrl !== pdfUrl || !currentPdfDoc) {
+      currentPdfUrl = pdfUrl;
+      const loadingTask = pdfjsLib.getDocument({
+        url: pdfUrl,
+        cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
+        cMapPacked: true,
+      });
+      currentPdfDoc = await loadingTask.promise;
+    }
+
+    const page = await currentPdfDoc.getPage(pageNum);
+    const unscaledViewport = page.getViewport({ scale: 1.0 });
+
+    const wrapper = document.getElementById('pdf-canvas-wrapper');
+    // Calculate optimal fit scale so left & right margins are 100% visible
+    if (isAutoFit && wrapper && wrapper.clientWidth > 0) {
+      const availWidth = Math.max(280, wrapper.clientWidth - 36);
+      currentZoomScale = Math.min(2.0, Math.max(0.4, availWidth / unscaledViewport.width));
+      const zoomLabel = document.getElementById('ws-zoom-label');
+      if (zoomLabel) zoomLabel.textContent = Math.round(currentZoomScale * 100) + '%';
+    }
+
+    const viewport = page.getViewport({ scale: currentZoomScale });
+
+    // High-Clarity Super-Sampling (Eliminates text blur & pixelation)
+    const outputScale = getPdfOutputScale();
+    const context = canvas.getContext('2d');
+
+    canvas.width = Math.floor(viewport.width * outputScale);
+    canvas.height = Math.floor(viewport.height * outputScale);
+    canvas.style.width = Math.floor(viewport.width) + 'px';
+    canvas.style.height = Math.floor(viewport.height) + 'px';
+
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+
+    // Check if this page has an active 4K AI Enhanced version
+    const has4KEnhanced = Boolean(enhancedPagesCache[pageNum] && !showOriginalPages[pageNum]);
+    if (typeof updateEnhancedBadges === 'function') updateEnhancedBadges(pageNum, has4KEnhanced);
+
+    if (has4KEnhanced) {
+      const img = new Image();
+      img.onload = () => {
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(img, 0, 0, canvas.width, canvas.height);
+      };
+      img.src = enhancedPagesCache[pageNum].image;
+      canvas.classList.remove('hidden');
+      if (fallbackView) fallbackView.classList.add('hidden');
+      if (spinner) spinner.classList.add('hidden');
+      if (wrapper) wrapper.scrollLeft = 0;
+      return;
+    }
+
+    const transform = [outputScale, 0, 0, outputScale, 0, 0];
+    const renderContext = {
+      canvasContext: context,
+      viewport: viewport,
+      transform: transform
+    };
+
+    activeRenderTask = page.render(renderContext);
+    await activeRenderTask.promise;
+    activeRenderTask = null;
+
+    canvas.classList.remove('hidden');
+    if (fallbackView) fallbackView.classList.add('hidden');
+
+    // Ensure horizontal scroll always begins at 0 so left margin is never clipped
+    if (wrapper) wrapper.scrollLeft = 0;
+  } catch (err) {
+    if (err && err.name === 'RenderingCancelledException') {
+      return; // Safe discard during rapid page skipping
+    }
+    console.error('PDF Canvas Render Error:', err);
+    if (canvas) canvas.classList.add('hidden');
+    if (fallbackView) {
+      fallbackView.classList.remove('hidden');
+    }
+  } finally {
+    if (spinner) spinner.classList.add('hidden');
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Zoom Controls
+// ----------------------------------------------------------------------------
+function changeZoom(delta) {
+  isAutoFit = false;
+  currentZoomScale = Math.max(0.4, Math.min(3.5, currentZoomScale + delta));
+  const zoomLabel = document.getElementById('ws-zoom-label');
+  if (zoomLabel) zoomLabel.textContent = Math.round(currentZoomScale * 100) + '%';
+  if (currentPdfUrl) {
+    renderVisualPdfPage(currentPdfUrl, currentPageNumber);
+  }
+}
+
+function resetZoom() {
+  isAutoFit = true;
+  if (currentPdfUrl) {
+    renderVisualPdfPage(currentPdfUrl, currentPageNumber);
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Pinch-to-Zoom, Ctrl+Wheel & Double-Click Smart Zoom
+// ----------------------------------------------------------------------------
+function setupPdfZoomInteractions() {
+  const wsWrapper = document.getElementById('pdf-canvas-wrapper');
+  const fsWrapper = document.getElementById('fs-canvas-wrapper');
+  const wsCanvas = document.getElementById('pdf-page-canvas');
+  const fsCanvas = document.getElementById('fs-page-canvas');
+
+  const handleWheelZoom = (e, isFs) => {
+    if (e.ctrlKey) {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.15 : -0.15;
+      if (isFs) {
+        changeFullscreenZoom(delta);
+      } else {
+        changeZoom(delta);
+      }
+    }
+  };
+
+  if (wsWrapper) {
+    wsWrapper.addEventListener('wheel', (e) => handleWheelZoom(e, false), { passive: false });
+  }
+  if (fsWrapper) {
+    fsWrapper.addEventListener('wheel', (e) => handleWheelZoom(e, true), { passive: false });
+  }
+
+  // Double click canvas to toggle between 160% focus view and Fit
+  if (wsCanvas) {
+    wsCanvas.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      if (currentZoomScale >= 1.4) {
+        resetZoom();
+      } else {
+        isAutoFit = false;
+        currentZoomScale = 1.6;
+        const zoomLabel = document.getElementById('ws-zoom-label');
+        if (zoomLabel) zoomLabel.textContent = '160%';
+        if (currentPdfUrl) renderVisualPdfPage(currentPdfUrl, currentPageNumber);
+      }
+    });
+  }
+
+  if (fsCanvas) {
+    fsCanvas.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      if (fsZoomScale >= 1.4) {
+        resetFullscreenZoom();
+      } else {
+        isFsAutoFit = false;
+        fsFitMode = 'manual';
+        fsZoomScale = 1.6;
+        const zoomLabel = document.getElementById('fs-zoom-label');
+        if (zoomLabel) zoomLabel.textContent = '160%';
+        renderFullscreenPdfPage();
+      }
+    });
+  }
+}
+
+// Auto-adjust fit scale on browser window resize
+let pdfResizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(pdfResizeTimer);
+  pdfResizeTimer = setTimeout(() => {
+    if (isFullscreenPdf) {
+      if (isFsAutoFit) renderFullscreenPdfPage();
+    } else if (isAutoFit && currentPdfUrl && currentTab === 'workspace') {
+      renderVisualPdfPage(currentPdfUrl, currentPageNumber);
+    }
+  }, 150);
+});
+
+// ----------------------------------------------------------------------------
+// Wide Split Mode & Fullscreen PDF Workspace
+// ----------------------------------------------------------------------------
+let isWideMode = false;
+function toggleWideMode() {
+  isWideMode = !isWideMode;
+  const colTree = document.getElementById('col-course-tree');
+  const colPdf = document.getElementById('col-pdf-canvas');
+  const colNotes = document.getElementById('col-solution-studio');
+  const btnText = document.getElementById('btn-wide-text');
+
+  if (isWideMode) {
+    if (colTree) colTree.classList.add('hidden');
+    if (colPdf) {
+      colPdf.classList.remove('lg:col-span-5');
+      colPdf.classList.add('lg:col-span-7');
+    }
+    if (colNotes) {
+      colNotes.classList.remove('lg:col-span-4');
+      colNotes.classList.add('lg:col-span-5');
+    }
+    if (btnText) btnText.textContent = 'Standard 3-Col';
+  } else {
+    if (colTree) colTree.classList.remove('hidden');
+    if (colPdf) {
+      colPdf.classList.remove('lg:col-span-7');
+      colPdf.classList.add('lg:col-span-5');
+    }
+    if (colNotes) {
+      colNotes.classList.remove('lg:col-span-5');
+      colNotes.classList.add('lg:col-span-4');
+    }
+    if (btnText) btnText.textContent = 'Wide Split';
+  }
+
+  isAutoFit = true;
+  setTimeout(() => {
+    if (currentPdfUrl) {
+      renderVisualPdfPage(currentPdfUrl, currentPageNumber);
+    }
+  }, 100);
+}
+
+// ----------------------------------------------------------------------------
+// Fullscreen Cinema Cockpit Engine
+// ----------------------------------------------------------------------------
+let isFullscreenPdf = false;
+let fsZoomScale = 1.0;
+let isFsAutoFit = true;
+let fsFitMode = 'width'; // 'width' | 'page' | 'manual'
+let isFsNotesOpen = false;
+let activeFsRenderTask = null;
+
+async function openFullscreenPdf() {
+  isFullscreenPdf = true;
+  const modal = document.getElementById('modal-fullscreen-pdf');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+
+  // Reset side notes to collapsed by default so PDF page opens huge & uncluttered
+  isFsNotesOpen = false;
+  const fsPanel = document.getElementById('fs-notes-panel');
+  if (fsPanel) fsPanel.classList.add('hidden');
+  const edgeBtn = document.getElementById('btn-fs-edge-toggle');
+  if (edgeBtn) edgeBtn.classList.remove('hidden');
+  const btnText = document.getElementById('fs-notes-btn-text');
+  if (btnText) btnText.textContent = '✏️ Notes & AI';
+
+  // Sync Header details
+  const fsSubject = document.getElementById('fs-subject-pill');
+  const wsSubject = document.getElementById('ws-subject-pill');
+  if (fsSubject && wsSubject) fsSubject.textContent = wsSubject.textContent;
+
+  const fsTitle = document.getElementById('fs-title');
+  const wsTitle = document.getElementById('ws-title');
+  if (fsTitle && wsTitle) fsTitle.textContent = wsTitle.textContent;
+
+  const fsPageInd = document.getElementById('fs-page-indicator');
+  if (fsPageInd) fsPageInd.textContent = `Page ${currentPageNumber} of ${totalPages}`;
+
+  const fsJump = document.getElementById('fs-jump-page');
+  if (fsJump) {
+    fsJump.value = currentPageNumber;
+    fsJump.max = totalPages;
+  }
+  const fsTotal = document.getElementById('fs-total-pages-label');
+  if (fsTotal) fsTotal.textContent = `/ ${totalPages}`;
+
+  // Sync Notes to Fullscreen scratchpad
+  const wsNotes = document.getElementById('ws-notes-editor');
+  const fsNotes = document.getElementById('fs-notes-editor');
+  if (wsNotes && fsNotes) fsNotes.value = wsNotes.value;
+
+  const wsComp = document.getElementById('ws-is-completed');
+  const fsComp = document.getElementById('fs-is-completed');
+  if (wsComp && fsComp) fsComp.checked = wsComp.checked;
+
+  const fsSaveStatus = document.getElementById('fs-save-status');
+  if (fsSaveStatus) fsSaveStatus.textContent = '🛡️ SQLite synced';
+
+  // Request browser native fullscreen if supported
+  try {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen().catch(() => {});
+    }
+  } catch (e) {}
+
+  if (window.lucide) lucide.createIcons();
+
+  isFsAutoFit = true;
+  setTimeout(() => {
+    renderFullscreenPdfPage();
+  }, 60);
+}
+
+function exitFullscreenPdf() {
+  isFullscreenPdf = false;
+  // Sync notes back to main editor
+  const wsNotes = document.getElementById('ws-notes-editor');
+  const fsNotes = document.getElementById('fs-notes-editor');
+  if (wsNotes && fsNotes && fsNotes.value !== wsNotes.value) {
+    wsNotes.value = fsNotes.value;
+    debounceAutoSave();
+  }
+
+  const modal = document.getElementById('modal-fullscreen-pdf');
+  if (modal) modal.classList.add('hidden');
+
+  try {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  } catch (e) {}
+
+  // Re-render normal canvas
+  if (currentPdfUrl) {
+    renderVisualPdfPage(currentPdfUrl, currentPageNumber);
+  }
+}
+
+async function renderFullscreenPdfPage() {
+  const canvas = document.getElementById('fs-page-canvas');
+  const spinner = document.getElementById('fs-render-spinner');
+  const wrapper = document.getElementById('fs-canvas-wrapper');
+
+  if (!canvas || !currentPdfDoc || !window.pdfjsLib) return;
+
+  if (activeFsRenderTask) {
+    try {
+      activeFsRenderTask.cancel();
+    } catch (e) {}
+    activeFsRenderTask = null;
+  }
+
+  if (spinner) spinner.classList.remove('hidden');
+
+  try {
+    const page = await currentPdfDoc.getPage(currentPageNumber);
+    const unscaledViewport = page.getViewport({ scale: 1.0 });
+
+    if (isFsAutoFit && wrapper && wrapper.clientWidth > 0) {
+      if (fsFitMode === 'page' && wrapper.clientHeight > 0) {
+        const availWidth = Math.max(250, wrapper.clientWidth - 48);
+        const availHeight = Math.max(250, wrapper.clientHeight - 48);
+        fsZoomScale = Math.min(2.5, Math.max(0.3, Math.min(availWidth / unscaledViewport.width, availHeight / unscaledViewport.height)));
+      } else {
+        // Default: Width Fit (Large crisp page)
+        const availWidth = Math.max(300, wrapper.clientWidth - 48);
+        fsZoomScale = Math.min(2.5, Math.max(0.4, availWidth / unscaledViewport.width));
+      }
+      const zoomLabel = document.getElementById('fs-zoom-label');
+      if (zoomLabel) zoomLabel.textContent = Math.round(fsZoomScale * 100) + '%';
+    }
+
+    const viewport = page.getViewport({ scale: fsZoomScale });
+    const outputScale = getPdfOutputScale();
+    const context = canvas.getContext('2d');
+
+    canvas.width = Math.floor(viewport.width * outputScale);
+    canvas.height = Math.floor(viewport.height * outputScale);
+    canvas.style.width = Math.floor(viewport.width) + 'px';
+    canvas.style.height = Math.floor(viewport.height) + 'px';
+
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+
+    // Check if this page has an active 4K AI Enhanced version in Fullscreen
+    const has4KEnhanced = Boolean(enhancedPagesCache[currentPageNumber] && !showOriginalPages[currentPageNumber]);
+    if (typeof updateEnhancedBadges === 'function') updateEnhancedBadges(currentPageNumber, has4KEnhanced);
+
+    if (has4KEnhanced) {
+      const img = new Image();
+      img.onload = () => {
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(img, 0, 0, canvas.width, canvas.height);
+      };
+      img.src = enhancedPagesCache[currentPageNumber].image;
+      if (wrapper) wrapper.scrollLeft = 0;
+      if (spinner) spinner.classList.add('hidden');
+      return;
+    }
+
+    const transform = [outputScale, 0, 0, outputScale, 0, 0];
+    const renderContext = {
+      canvasContext: context,
+      viewport: viewport,
+      transform: transform
+    };
+
+    activeFsRenderTask = page.render(renderContext);
+    await activeFsRenderTask.promise;
+    activeFsRenderTask = null;
+
+    if (wrapper) wrapper.scrollLeft = 0;
+  } catch (err) {
+    if (err && err.name === 'RenderingCancelledException') return;
+    console.error('Fullscreen PDF Render Error:', err);
+  } finally {
+    if (spinner) spinner.classList.add('hidden');
+  }
+}
+
+function changeFullscreenZoom(delta) {
+  isFsAutoFit = false;
+  fsFitMode = 'manual';
+  fsZoomScale = Math.max(0.4, Math.min(3.5, fsZoomScale + delta));
+  const zoomLabel = document.getElementById('fs-zoom-label');
+  if (zoomLabel) zoomLabel.textContent = Math.round(fsZoomScale * 100) + '%';
+  renderFullscreenPdfPage();
+}
+
+function resetFullscreenZoom() {
+  isFsAutoFit = true;
+  fsFitMode = 'width';
+  renderFullscreenPdfPage();
+}
+
+function fitFullscreenPage() {
+  isFsAutoFit = true;
+  fsFitMode = 'page';
+  renderFullscreenPdfPage();
+}
+
+function toggleFullscreenNotes() {
+  isFsNotesOpen = !isFsNotesOpen;
+  const panel = document.getElementById('fs-notes-panel');
+  const btnText = document.getElementById('fs-notes-btn-text');
+  const edgeBtn = document.getElementById('btn-fs-edge-toggle');
+  if (panel) {
+    if (isFsNotesOpen) {
+      panel.classList.remove('hidden');
+      if (btnText) btnText.textContent = 'Hide Notes';
+      if (edgeBtn) edgeBtn.classList.add('hidden');
+    } else {
+      panel.classList.add('hidden');
+      if (btnText) btnText.textContent = '✏️ Notes & AI';
+      if (edgeBtn) edgeBtn.classList.remove('hidden');
+    }
+  }
+  isFsAutoFit = true;
+  if (window.lucide) lucide.createIcons();
+  setTimeout(() => {
+    renderFullscreenPdfPage();
+  }, 60);
+}
+
+function syncFsNotesToMain() {
+  const wsNotes = document.getElementById('ws-notes-editor');
+  const fsNotes = document.getElementById('fs-notes-editor');
+  if (wsNotes && fsNotes) {
+    wsNotes.value = fsNotes.value;
+  }
+  const fsSaveStatus = document.getElementById('fs-save-status');
+  if (fsSaveStatus) fsSaveStatus.textContent = 'Typing...';
+  debounceAutoSave();
+}
+
+function syncFsCompletedToMain() {
+  const wsComp = document.getElementById('ws-is-completed');
+  const fsComp = document.getElementById('fs-is-completed');
+  if (wsComp && fsComp) {
+    wsComp.checked = fsComp.checked;
+  }
+  autoSaveNotes();
+}
+
+// Global keydown handler: Escape exits fullscreen, Ctrl+Shift+V toggles voice typing
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (isSnippingActive) {
+      cancelSnipTool();
+    } else if (isFullscreenPdf) {
+      exitFullscreenPdf();
+    }
+  } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'v') {
+    e.preventDefault();
+    toggleVoiceTyping();
+  }
+});
+
+// Auto-adjust layout on native fullscreen change
+document.addEventListener('fullscreenchange', () => {
+  if (isFullscreenPdf && isFsAutoFit) {
+    setTimeout(renderFullscreenPdfPage, 80);
+  }
+});
+
+// ----------------------------------------------------------------------------
+// Side Tab Switchers: Answer Pad vs Gemini AI Vision Tutor
+// ----------------------------------------------------------------------------
+let currentStudioSideTab = 'notes';
+function switchStudioSideTab(tab) {
+  currentStudioSideTab = tab;
+  const btnNotes = document.getElementById('tab-btn-side-notes');
+  const btnAi = document.getElementById('tab-btn-side-ai');
+  const paneNotes = document.getElementById('pane-side-notes');
+  const paneAi = document.getElementById('pane-side-ai');
+  const toolsNotes = document.getElementById('side-notes-tools');
+  const toolsAi = document.getElementById('side-ai-tools');
+
+  if (tab === 'notes') {
+    if (paneNotes) paneNotes.classList.remove('hidden');
+    if (paneAi) paneAi.classList.add('hidden');
+    if (btnNotes) {
+      btnNotes.className = 'px-2.5 py-1 rounded text-xs font-semibold bg-indigo-600 text-white transition flex items-center gap-1.5 shadow-sm';
+    }
+    if (btnAi) {
+      btnAi.className = 'px-2.5 py-1 rounded text-xs font-semibold text-zinc-400 hover:text-white transition flex items-center gap-1.5';
+    }
+    if (toolsNotes) toolsNotes.classList.remove('hidden');
+    if (toolsAi) toolsAi.classList.add('hidden');
+  } else {
+    if (paneNotes) paneNotes.classList.add('hidden');
+    if (paneAi) paneAi.classList.remove('hidden');
+    if (btnAi) {
+      btnAi.className = 'px-2.5 py-1 rounded text-xs font-semibold bg-indigo-600 text-white transition flex items-center gap-1.5 shadow-sm';
+    }
+    if (btnNotes) {
+      btnNotes.className = 'px-2.5 py-1 rounded text-xs font-semibold text-zinc-400 hover:text-white transition flex items-center gap-1.5';
+    }
+    if (toolsNotes) toolsNotes.classList.add('hidden');
+    if (toolsAi) toolsAi.classList.remove('hidden');
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
+let currentFsSideTab = 'notes';
+function switchFsSideTab(tab) {
+  currentFsSideTab = tab;
+  const btnNotes = document.getElementById('tab-btn-fs-notes');
+  const btnAi = document.getElementById('tab-btn-fs-ai');
+  const paneNotes = document.getElementById('pane-fs-notes');
+  const paneAi = document.getElementById('pane-fs-ai');
+
+  if (tab === 'notes') {
+    if (paneNotes) paneNotes.classList.remove('hidden');
+    if (paneAi) paneAi.classList.add('hidden');
+    if (btnNotes) {
+      btnNotes.className = 'px-2.5 py-1 rounded text-xs font-semibold bg-indigo-600 text-white transition flex items-center gap-1.5 shadow-sm';
+    }
+    if (btnAi) {
+      btnAi.className = 'px-2.5 py-1 rounded text-xs font-semibold text-zinc-400 hover:text-white transition flex items-center gap-1.5';
+    }
+  } else {
+    if (paneNotes) paneNotes.classList.add('hidden');
+    if (paneAi) paneAi.classList.remove('hidden');
+    if (btnAi) {
+      btnAi.className = 'px-2.5 py-1 rounded text-xs font-semibold bg-indigo-600 text-white transition flex items-center gap-1.5 shadow-sm';
+    }
+    if (btnNotes) {
+      btnNotes.className = 'px-2.5 py-1 rounded text-xs font-semibold text-zinc-400 hover:text-white transition flex items-center gap-1.5';
+    }
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
+// ----------------------------------------------------------------------------
+// Interactive PDF Screenshot Snip Engine (High-DPI Region Crop)
+// ----------------------------------------------------------------------------
+let isSnippingActive = false;
+let currentAiScreenshot = null;
+let currentAiAnswerText = "";
+
+function startSnipTool() {
+  if (isSnippingActive) return;
+
+  const isFs = isFullscreenPdf;
+  const wrapper = document.getElementById(isFs ? 'fs-canvas-wrapper' : 'pdf-canvas-wrapper');
+  const canvas = document.getElementById(isFs ? 'fs-page-canvas' : 'pdf-page-canvas');
+
+  if (!wrapper || !canvas || canvas.classList.contains('hidden') || !currentPdfDoc) {
+    alert('Please open or upload a PDF document before taking a screenshot.');
+    return;
+  }
+
+  isSnippingActive = true;
+
+  // Floating Snip Banner
+  const banner = document.createElement('div');
+  banner.id = 'active-snip-banner';
+  banner.className = 'fixed top-16 left-1/2 -translate-x-1/2 z-[100] bg-zinc-900/95 border border-indigo-500 shadow-2xl rounded-full px-5 py-2.5 flex items-center gap-3 backdrop-blur-md animate-pulse';
+  banner.innerHTML = `
+    <span class="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
+      <i data-lucide="scissors" class="w-4 h-4 text-indigo-400"></i>
+      <span>Click & drag over question or diagram</span>
+    </span>
+    <span class="text-zinc-600">|</span>
+    <button id="btn-snap-full-page" class="text-xs text-white bg-indigo-600 hover:bg-indigo-500 px-3 py-1 rounded-full font-semibold transition">
+      📄 Snap Full Page
+    </button>
+    <button id="btn-cancel-snip" class="text-xs text-zinc-400 hover:text-white px-2 py-1 font-semibold">
+      ✕ Cancel
+    </button>
+  `;
+  document.body.appendChild(banner);
+  if (window.lucide) lucide.createIcons();
+
+  // Snip Crosshair Overlay
+  const overlay = document.createElement('div');
+  overlay.id = 'active-snip-overlay';
+  overlay.style.position = 'absolute';
+  overlay.style.inset = '0';
+  overlay.style.zIndex = '45';
+  overlay.style.cursor = 'crosshair';
+  overlay.style.background = 'rgba(0, 0, 0, 0.25)';
+  wrapper.style.position = 'relative';
+  wrapper.appendChild(overlay);
+
+  let isDragging = false;
+  let startX = 0;
+  let startY = 0;
+  let selBox = null;
+
+  document.getElementById('btn-snap-full-page').onclick = (e) => {
+    e.stopPropagation();
+    cancelSnipTool();
+    const fullB64 = canvas.toDataURL('image/png');
+    loadScreenshotToAi(fullB64);
+  };
+
+  document.getElementById('btn-cancel-snip').onclick = (e) => {
+    e.stopPropagation();
+    cancelSnipTool();
+  };
+
+  overlay.onmousedown = (e) => {
+    e.preventDefault();
+    isDragging = true;
+    const rect = overlay.getBoundingClientRect();
+    startX = e.clientX - rect.left;
+    startY = e.clientY - rect.top;
+
+    selBox = document.createElement('div');
+    selBox.style.position = 'absolute';
+    selBox.style.left = startX + 'px';
+    selBox.style.top = startY + 'px';
+    selBox.style.border = '2px dashed #6366f1';
+    selBox.style.background = 'rgba(99, 102, 241, 0.2)';
+    selBox.style.pointerEvents = 'none';
+    selBox.style.borderRadius = '4px';
+    overlay.appendChild(selBox);
+  };
+
+  overlay.onmousemove = (e) => {
+    if (!isDragging || !selBox) return;
+    const rect = overlay.getBoundingClientRect();
+    const curX = e.clientX - rect.left;
+    const curY = e.clientY - rect.top;
+
+    const left = Math.min(startX, curX);
+    const top = Math.min(startY, curY);
+    const width = Math.abs(curX - startX);
+    const height = Math.abs(curY - startY);
+
+    selBox.style.left = left + 'px';
+    selBox.style.top = top + 'px';
+    selBox.style.width = width + 'px';
+    selBox.style.height = height + 'px';
+  };
+
+  overlay.onmouseup = (e) => {
+    if (!isDragging) return;
+    isDragging = false;
+    const rect = overlay.getBoundingClientRect();
+    const curX = e.clientX - rect.left;
+    const curY = e.clientY - rect.top;
+
+    const left = Math.min(startX, curX);
+    const top = Math.min(startY, curY);
+    const width = Math.abs(curX - startX);
+    const height = Math.abs(curY - startY);
+
+    if (width > 20 && height > 20) {
+      const canvasRect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / canvasRect.width;
+      const scaleY = canvas.height / canvasRect.height;
+
+      const offsetX = (rect.left + left) - canvasRect.left;
+      const offsetY = (rect.top + top) - canvasRect.top;
+
+      const cropX = Math.max(0, offsetX * scaleX);
+      const cropY = Math.max(0, offsetY * scaleY);
+      const cropW = Math.min(canvas.width - cropX, width * scaleX);
+      const cropH = Math.min(canvas.height - cropY, height * scaleY);
+
+      if (cropW > 10 && cropH > 10) {
+        const cropCanvas = document.createElement('canvas');
+        cropCanvas.width = cropW;
+        cropCanvas.height = cropH;
+        const ctx = cropCanvas.getContext('2d');
+        ctx.drawImage(canvas, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+        const b64 = cropCanvas.toDataURL('image/png');
+        cancelSnipTool();
+        loadScreenshotToAi(b64);
+        return;
+      }
+    }
+    cancelSnipTool();
+  };
+}
+
+function cancelSnipTool() {
+  isSnippingActive = false;
+  const b = document.getElementById('active-snip-banner');
+  if (b) b.remove();
+  const o = document.getElementById('active-snip-overlay');
+  if (o) o.remove();
+}
+
+function loadScreenshotToAi(b64) {
+  currentAiScreenshot = b64;
+
+  // Normal studio preview
+  const img1 = document.getElementById('ai-screenshot-img');
+  const c1 = document.getElementById('ai-screenshot-container');
+  const b1 = document.getElementById('ai-no-screenshot-banner');
+  if (img1) img1.src = b64;
+  if (c1) c1.classList.remove('hidden');
+  if (b1) b1.classList.add('hidden');
+
+  // Fullscreen preview
+  const img2 = document.getElementById('fs-ai-screenshot-img');
+  const c2 = document.getElementById('fs-ai-screenshot-container');
+  const b2 = document.getElementById('fs-ai-no-screenshot-banner');
+  if (img2) img2.src = b64;
+  if (c2) c2.classList.remove('hidden');
+  if (b2) b2.classList.add('hidden');
+
+  // Also sync to Main Vision tab
+  const mainImg = document.getElementById('ai-main-preview-img');
+  const mainEmpty = document.getElementById('ai-main-empty-view');
+  const mainView = document.getElementById('ai-main-img-view');
+  if (mainImg) mainImg.src = b64;
+  if (mainEmpty) mainEmpty.classList.add('hidden');
+  if (mainView) mainView.classList.remove('hidden');
+
+  // Switch tabs to AI Doubt Solver
+  switchStudioSideTab('ai');
+  switchFsSideTab('ai');
+
+  // If in fullscreen and side notes panel is currently collapsed, open it so user sees the doubt solver!
+  if (isFullscreenPdf && !isFsNotesOpen) {
+    toggleFullscreenNotes();
+  }
+
+  // Auto-focus input
+  const inp = isFullscreenPdf ? document.getElementById('fs-ai-user-prompt') : document.getElementById('ai-user-prompt');
+  if (inp) inp.focus();
+}
+
+function clearAiScreenshot() {
+  currentAiScreenshot = null;
+  currentAiAnswerText = "";
+
+  const c1 = document.getElementById('ai-screenshot-container');
+  const b1 = document.getElementById('ai-no-screenshot-banner');
+  const ansBox1 = document.getElementById('ai-answer-box');
+  if (c1) c1.classList.add('hidden');
+  if (b1) b1.classList.remove('hidden');
+  if (ansBox1) ansBox1.classList.add('hidden');
+
+  const c2 = document.getElementById('fs-ai-screenshot-container');
+  const b2 = document.getElementById('fs-ai-no-screenshot-banner');
+  const ansBox2 = document.getElementById('fs-ai-answer-box');
+  if (c2) c2.classList.add('hidden');
+  if (b2) b2.classList.remove('hidden');
+  if (ansBox2) ansBox2.classList.add('hidden');
+}
+
+function setAiPrompt(text) {
+  const p1 = document.getElementById('ai-user-prompt');
+  const p2 = document.getElementById('fs-ai-user-prompt');
+  if (p1) p1.value = text;
+  if (p2) p2.value = text;
+}
+
+async function sendScreenshotToGemini() {
+  if (!currentAiScreenshot) {
+    alert('Please capture or upload a screenshot first using "Take Screenshot".');
+    return;
+  }
+
+  const isFs = isFullscreenPdf;
+  const promptEl = document.getElementById(isFs ? 'fs-ai-user-prompt' : 'ai-user-prompt');
+  const userPrompt = promptEl ? promptEl.value.trim() : '';
+  const btn = document.getElementById(isFs ? 'btn-fs-ask-gemini' : 'btn-ask-gemini');
+
+  const subjectEl = document.getElementById('ws-subject-pill');
+  const subject = subjectEl ? subjectEl.textContent.trim() : 'PCE';
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<div class="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div><span>Solving in Hinglish...</span>';
+  }
+
+  try {
+    let res = await fetch('/api/ai/solve-screenshot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        image_base64: currentAiScreenshot,
+        prompt: userPrompt,
+        subject: subject
+      })
+    });
+
+    // Auto-retry once after 1s if Google endpoint has a temporary spike
+    if (res.status === 503 || res.status === 429) {
+      if (btn) btn.innerHTML = '<div class="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div><span>Reconnecting to Gemini...</span>';
+      await new Promise(r => setTimeout(r, 1200));
+      res = await fetch('/api/ai/solve-screenshot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image_base64: currentAiScreenshot,
+          prompt: userPrompt,
+          subject: subject
+        })
+      });
+    }
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Failed to solve screenshot');
+    }
+
+    const data = await res.json();
+    currentAiAnswerText = data.answer || '';
+    displayAiAnswer(data.answer);
+  } catch (err) {
+    const isOverload = err.message.includes('503') || err.message.includes('high demand') || err.message.includes('UNAVAILABLE');
+    const friendlyMsg = isOverload
+      ? 'Google Gemini servers par abhi temporary traffic spike tha. Please ek baar phir se "Ask Gemini AI" button dabayein, ab auto-fallback ke saath turant solution aa jayega.'
+      : err.message;
+    alert('Gemini AI Solver: ' + friendlyMsg);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>Ask Gemini AI (Hinglish)</span>';
+      if (window.lucide) lucide.createIcons();
+    }
+  }
+}
+
+function displayAiAnswer(rawMarkdown) {
+  const html = window.marked ? marked.parse(rawMarkdown) : rawMarkdown.replace(/\n/g, '<br>');
+
+  const box1 = document.getElementById('ai-answer-box');
+  const content1 = document.getElementById('ai-answer-content');
+  if (box1 && content1) {
+    box1.classList.remove('hidden');
+    content1.innerHTML = html;
+  }
+
+  const box2 = document.getElementById('fs-ai-answer-box');
+  const content2 = document.getElementById('fs-ai-answer-content');
+  if (box2 && content2) {
+    box2.classList.remove('hidden');
+    content2.innerHTML = html;
+  }
+
+  if (window.lucide) lucide.createIcons();
+}
+
+function copyAiAnswer() {
+  if (!currentAiAnswerText) return;
+  navigator.clipboard.writeText(currentAiAnswerText).then(() => {
+    alert('📋 Hinglish solution copied to clipboard!');
+  });
+}
+
+function insertAiAnswerToNotes() {
+  if (!currentAiAnswerText) return;
+  const wsEditor = document.getElementById('ws-notes-editor');
+  const fsEditor = document.getElementById('fs-notes-editor');
+
+  const snippet = `\n\n--- 🤖 Gemini AI Solution ---\n${currentAiAnswerText}\n`;
+  if (wsEditor) wsEditor.value = (wsEditor.value || '') + snippet;
+  if (fsEditor) fsEditor.value = (fsEditor.value || '') + snippet;
+
+  autoSaveNotes();
+  switchStudioSideTab('notes');
+  switchFsSideTab('notes');
+  alert('✅ Solution inserted into your Answer Pad & saved to SQLite!');
+}
+
+// ----------------------------------------------------------------------------
+// Standalone Gemini AI Vision Tutor Tab Logic
+// ----------------------------------------------------------------------------
+let mainAiScreenshot = null;
+let mainAiAnswerText = "";
+
+function handleAiFileSelect(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    mainAiScreenshot = e.target.result;
+    document.getElementById('ai-main-preview-img').src = mainAiScreenshot;
+    document.getElementById('ai-main-empty-view').classList.add('hidden');
+    document.getElementById('ai-main-img-view').classList.remove('hidden');
+    loadScreenshotToAi(mainAiScreenshot);
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearAiMainScreenshot(event) {
+  if (event) event.stopPropagation();
+  mainAiScreenshot = null;
+  mainAiAnswerText = "";
+  document.getElementById('ai-file-input').value = '';
+  document.getElementById('ai-main-empty-view').classList.remove('hidden');
+  document.getElementById('ai-main-img-view').classList.add('hidden');
+  document.getElementById('ai-main-empty-state').classList.remove('hidden');
+  document.getElementById('ai-main-answer-content').classList.add('hidden');
+}
+
+function setAiMainPrompt(text) {
+  const p = document.getElementById('ai-main-prompt');
+  if (p) p.value = text;
+}
+
+async function sendMainScreenshotToGemini() {
+  const shot = mainAiScreenshot || currentAiScreenshot;
+  if (!shot) {
+    alert('Please upload or paste a screenshot first.');
+    return;
+  }
+
+  const prompt = document.getElementById('ai-main-prompt').value.trim();
+  const subject = document.getElementById('ai-main-subject').value;
+  const btn = document.getElementById('btn-main-ask-gemini');
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<div class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div><span>Solving in Hinglish...</span>';
+  }
+
+  try {
+    const res = await fetch('/api/ai/solve-screenshot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        image_base64: shot,
+        prompt: prompt,
+        subject: subject
+      })
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Failed to solve screenshot');
+    }
+
+    const data = await res.json();
+    mainAiAnswerText = data.answer || '';
+    const html = window.marked ? marked.parse(mainAiAnswerText) : mainAiAnswerText.replace(/\n/g, '<br>');
+
+    document.getElementById('ai-main-empty-state').classList.add('hidden');
+    const content = document.getElementById('ai-main-answer-content');
+    content.classList.remove('hidden');
+    content.innerHTML = html;
+  } catch (err) {
+    alert('Gemini Vision Tutor Error: ' + err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i data-lucide="sparkles" class="w-4 h-4"></i><span>⚡ Ask Gemini AI (Hinglish)</span>';
+      if (window.lucide) lucide.createIcons();
+    }
+  }
+}
+
+function copyMainAiAnswer() {
+  if (!mainAiAnswerText) return;
+  navigator.clipboard.writeText(mainAiAnswerText).then(() => {
+    alert('📋 Solution copied to clipboard!');
+  });
+}
+
+// Global Clipboard Paste Listener (Ctrl + V for any screenshot)
+document.addEventListener('paste', (e) => {
+  const items = (e.clipboardData || window.clipboardData)?.items;
+  if (!items) return;
+  for (const item of items) {
+    if (item.type.indexOf('image') !== -1) {
+      const blob = item.getAsFile();
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const b64 = event.target.result;
+        loadScreenshotToAi(b64);
+        mainAiScreenshot = b64;
+        const mainImg = document.getElementById('ai-main-preview-img');
+        if (mainImg) {
+          mainImg.src = b64;
+          document.getElementById('ai-main-empty-view')?.classList.add('hidden');
+          document.getElementById('ai-main-img-view')?.classList.remove('hidden');
+        }
+      };
+      reader.readAsDataURL(blob);
+      break;
+    }
+  }
+});
+
+// ----------------------------------------------------------------------------
+// Hierarchical Academic Course Tree (SEM 3 -> 6 Subjects -> Categories)
+// ----------------------------------------------------------------------------
+async function loadCourseTree() {
+  const container = document.getElementById('course-tree-container');
+  if (!container) return;
+
+  try {
+    const res = await fetch('/api/tree');
+    const data = await res.json();
+    if (!data.tree || data.tree.length === 0) {
+      container.innerHTML = '<div class="text-zinc-500 p-3 text-center">No tree nodes initialized</div>';
+      return;
+    }
+
+    container.innerHTML = '';
+
+    // Auto-expand root SEM 3 and active subject on first load
+    if (treeExpandedNodes.size === 0) {
+      treeExpandedNodes.add(data.tree[0].id); // SEM 3 root
+      if (data.tree[0].children) {
+        data.tree[0].children.forEach(sub => {
+          if (sub.code === 'PCE' || sub.code === 'DBMS') {
+            treeExpandedNodes.add(sub.id);
+            if (sub.children) {
+              sub.children.forEach(cat => treeExpandedNodes.add(cat.id));
+            }
+          }
+        });
+      }
+    }
+
+    renderTreeBranch(data.tree, container, 0);
+
+    if (window.lucide) lucide.createIcons();
+  } catch (err) {
+    console.error('Failed to load course tree:', err);
+    container.innerHTML = '<div class="text-red-400 p-2 text-center text-xs">Failed to load tree hierarchy</div>';
+  }
+}
+
+function renderTreeBranch(nodes, parentEl, depth) {
+  nodes.forEach(node => {
+    const isExpanded = treeExpandedNodes.has(node.id);
+    const hasChildren = node.children && node.children.length > 0;
+    const isDoc = (node.node_type === 'document');
+
+    const itemEl = document.createElement('div');
+    itemEl.className = 'select-none';
+
+    const padLeft = depth * 8;
+
+    const rowEl = document.createElement('div');
+    rowEl.className = `flex items-center justify-between py-1 px-1.5 rounded-lg cursor-pointer transition group hover:bg-zinc-800/80 ${isDoc ? 'text-zinc-200 hover:text-white bg-zinc-900/40 border border-zinc-800/40' : 'text-zinc-400 hover:text-zinc-200'}`;
+    rowEl.style.paddingLeft = `${padLeft + 4}px`;
+
+    // Left container: Chevron + Icon + Title
+    const leftDiv = document.createElement('div');
+    leftDiv.className = 'flex items-center gap-1.5 truncate flex-1';
+
+    let iconHtml = '';
+    if (node.node_type === 'semester') {
+      iconHtml = `<i data-lucide="${isExpanded ? 'folder-open' : 'folder'}" class="w-3.5 h-3.5 text-indigo-400 flex-shrink-0"></i>`;
+    } else if (node.node_type === 'subject') {
+      const colors = {
+        'P&S': 'text-purple-400 bg-purple-500/10 border-purple-500/30',
+        'DS': 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30',
+        'DF': 'text-amber-400 bg-amber-500/10 border-amber-500/30',
+        'DBMS': 'text-blue-400 bg-blue-500/10 border-blue-500/30',
+        'PCE': 'text-indigo-400 bg-indigo-500/10 border-indigo-500/30',
+        'IC': 'text-rose-400 bg-rose-500/10 border-rose-500/30'
+      };
+      const badgeStyle = colors[node.code] || 'text-zinc-400 bg-zinc-800 border-zinc-700';
+      iconHtml = `
+        <span class="text-[9px] font-mono px-1 rounded border ${badgeStyle} flex-shrink-0 font-bold">${node.code}</span>
+        <i data-lucide="${isExpanded ? 'folder-open' : 'folder'}" class="w-3 h-3 text-zinc-400 flex-shrink-0"></i>
+      `;
+    } else if (node.node_type === 'category') {
+      iconHtml = `<i data-lucide="${isExpanded ? 'folder-open' : 'folder'}" class="w-3 h-3 text-zinc-500 flex-shrink-0"></i>`;
+    } else if (isDoc) {
+      iconHtml = `<i data-lucide="file-text" class="w-3.5 h-3.5 text-emerald-400 flex-shrink-0"></i>`;
+    }
+
+    let chevronHtml = '';
+    if (hasChildren) {
+      chevronHtml = `<i data-lucide="${isExpanded ? 'chevron-down' : 'chevron-right'}" class="w-3 h-3 text-zinc-500 flex-shrink-0"></i>`;
+    }
+
+    leftDiv.innerHTML = `${chevronHtml} ${iconHtml} <span class="truncate text-[11px] ${isDoc ? 'font-semibold text-emerald-300' : 'font-medium'}">${node.title}</span>`;
+
+    // Right container: Badge + Interactive Action Toolbar (Add, Rename, Delete)
+    const rightDiv = document.createElement('div');
+    rightDiv.className = 'flex items-center gap-1 flex-shrink-0';
+    if (isDoc && node.total_pages) {
+      rightDiv.innerHTML = `<span class="text-[9px] font-mono text-indigo-300 bg-indigo-500/20 px-1 py-0.5 rounded border border-indigo-500/30">P${node.current_page || 1}/${node.total_pages}</span>`;
+    }
+
+    // Hover action buttons (subtly visible by default, 100% on hover)
+    const actionsSpan = document.createElement('span');
+    actionsSpan.className = 'opacity-30 group-hover:opacity-100 flex items-center gap-1 transition-opacity ml-1';
+
+    // 1. Add Subfolder (for any folder)
+    if (!isDoc) {
+      const addBtn = document.createElement('button');
+      addBtn.title = 'Add Subfolder';
+      addBtn.className = 'p-1 text-zinc-400 hover:text-indigo-400 rounded hover:bg-zinc-700/80 transition';
+      addBtn.innerHTML = '<i data-lucide="folder-plus" class="w-3 h-3"></i>';
+      addBtn.onclick = (e) => {
+        e.stopPropagation();
+        openCreateFolderModal(node.id, node.title);
+      };
+      actionsSpan.appendChild(addBtn);
+    }
+
+    // 2. Rename button (available for ALL items: Semester, Subject, Folder, Document)
+    const renBtn = document.createElement('button');
+    renBtn.title = 'Rename';
+    renBtn.className = 'p-1 text-zinc-400 hover:text-amber-400 rounded hover:bg-zinc-700/80 transition';
+    renBtn.innerHTML = '<i data-lucide="edit-2" class="w-2.5 h-2.5"></i>';
+    renBtn.onclick = (e) => {
+      e.stopPropagation();
+      openRenameModal(node.id, node.title);
+    };
+    actionsSpan.appendChild(renBtn);
+
+    // 3. Delete button (for categories and documents; protected roots: SEM 3 & core subjects)
+    if (node.node_type !== 'semester' && node.node_type !== 'subject') {
+      const delBtn = document.createElement('button');
+      delBtn.title = 'Delete';
+      delBtn.className = 'p-1 text-zinc-500 hover:text-rose-400 rounded hover:bg-zinc-700/80 transition';
+      delBtn.innerHTML = '<i data-lucide="trash-2" class="w-2.5 h-2.5"></i>';
+      delBtn.onclick = (e) => {
+        e.stopPropagation();
+        deleteTreeNode(node.id, node.title);
+      };
+      actionsSpan.appendChild(delBtn);
+    }
+
+    rightDiv.appendChild(actionsSpan);
+
+    rowEl.appendChild(leftDiv);
+    rowEl.appendChild(rightDiv);
+
+    rowEl.onclick = (e) => {
+      e.stopPropagation();
+      if (isDoc) {
+        selectTreeDoc(node.id);
+      } else if (hasChildren) {
+        if (treeExpandedNodes.has(node.id)) {
+          treeExpandedNodes.delete(node.id);
+        } else {
+          treeExpandedNodes.add(node.id);
+        }
+        loadCourseTree();
+      }
+    };
+
+    itemEl.appendChild(rowEl);
+
+    if (hasChildren && isExpanded) {
+      const childrenContainer = document.createElement('div');
+      childrenContainer.className = 'space-y-0.5 border-l border-zinc-800/80 ml-2.5 my-0.5';
+      renderTreeBranch(node.children, childrenContainer, depth + 1);
+      itemEl.appendChild(childrenContainer);
+    }
+
+    parentEl.appendChild(itemEl);
+  });
+}
+
+// ----------------------------------------------------------------------------
+// Tree Node CRUD Handlers (Add, Rename, Delete)
+// ----------------------------------------------------------------------------
+function openCreateFolderModal(parentId, parentTitle) {
+  const pId = document.getElementById('create-folder-parent-id');
+  const pTitle = document.getElementById('create-folder-parent-title');
+  const inp = document.getElementById('create-folder-title');
+  if (pId) pId.value = parentId;
+  if (pTitle) pTitle.textContent = parentTitle;
+  if (inp) inp.value = '';
+  const modal = document.getElementById('modal-create-folder');
+  if (modal) modal.classList.remove('hidden');
+  if (window.lucide) lucide.createIcons();
+  setTimeout(() => { if (inp) inp.focus(); }, 50);
+}
+
+function closeCreateFolderModal() {
+  const modal = document.getElementById('modal-create-folder');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function submitCreateFolder() {
+  const parentId = parseInt(document.getElementById('create-folder-parent-id').value);
+  const title = document.getElementById('create-folder-title').value.trim();
+  const btn = document.getElementById('btn-submit-folder');
+
+  if (!title) {
+    alert('Please enter a folder name.');
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Creating...';
+  }
+
+  try {
+    const res = await fetch('/api/tree/node', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        parent_id: parentId,
+        title: title,
+        node_type: 'category'
+      })
+    });
+    if (!res.ok) throw new Error('Failed to create folder');
+    closeCreateFolderModal();
+    treeExpandedNodes.add(parentId);
+    await loadCourseTree();
+  } catch (err) {
+    alert('Error creating folder: ' + err);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Create Folder';
+    }
+  }
+}
+
+function openRenameModal(nodeId, currentTitle) {
+  const rId = document.getElementById('rename-node-id');
+  const rTitle = document.getElementById('rename-node-title');
+  if (rId) rId.value = nodeId;
+  if (rTitle) rTitle.value = currentTitle;
+  const modal = document.getElementById('modal-rename-node');
+  if (modal) modal.classList.remove('hidden');
+  if (window.lucide) lucide.createIcons();
+  setTimeout(() => {
+    if (rTitle) {
+      rTitle.focus();
+      rTitle.select();
+    }
+  }, 50);
+}
+
+function closeRenameModal() {
+  const modal = document.getElementById('modal-rename-node');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function submitRenameNode() {
+  const nodeId = parseInt(document.getElementById('rename-node-id').value);
+  const newTitle = document.getElementById('rename-node-title').value.trim();
+  const btn = document.getElementById('btn-submit-rename');
+
+  if (!newTitle) {
+    alert('Name cannot be empty.');
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+  }
+
+  try {
+    const res = await fetch('/api/tree/node/rename', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        node_id: nodeId,
+        title: newTitle
+      })
+    });
+    if (!res.ok) throw new Error('Failed to rename item');
+    closeRenameModal();
+    await loadCourseTree();
+    await loadActiveWorkspace();
+  } catch (err) {
+    alert('Error renaming item: ' + err);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Save Name';
+    }
+  }
+}
+
+async function deleteTreeNode(nodeId, title) {
+  if (!confirm(`Are you sure you want to delete "${title}" and all its contents?`)) {
+    return;
+  }
+  try {
+    const res = await fetch(`/api/tree/node/${nodeId}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error('Failed to delete item');
+    await loadCourseTree();
+  } catch (err) {
+    alert('Error deleting item: ' + err);
+  }
+}
+
+async function selectTreeDoc(nodeId) {
+  autoSaveNotesImmediately();
+  try {
+    const res = await fetch(`/api/tree/select/${nodeId}`, { method: 'POST' });
+    const data = await res.json();
+    if (data.status === 'selected') {
+      await loadActiveWorkspace(data.current_page || 1);
+      await loadCourseTree();
+    }
+  } catch (e) {
+    console.error('Failed to select tree doc:', e);
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Navigation, Debounce & SQLite Autosave
+// ----------------------------------------------------------------------------
+function navigatePage(delta) {
+  const newPage = currentPageNumber + delta;
+  if (newPage >= 1 && newPage <= totalPages) {
+    autoSaveNotesImmediately();
+    loadActiveWorkspace(newPage);
+  }
+}
+
+function jumpToPage(val) {
+  const p = parseInt(val);
+  if (p >= 1 && p <= totalPages) {
+    autoSaveNotesImmediately();
+    loadActiveWorkspace(p);
+  }
+}
+
+function debounceAutoSave() {
+  const statusEl = document.getElementById('ws-save-status');
+  if (statusEl) statusEl.textContent = 'Typing...';
+  clearTimeout(autoSaveTimer);
+  autoSaveTimer = setTimeout(() => {
+    autoSaveNotes();
+  }, 750);
+}
+
+async function autoSaveNotes() {
+  if (!activeSessionId) return;
+  const notes = document.getElementById('ws-notes-editor').value;
+  const is_completed = document.getElementById('ws-is-completed').checked ? 1 : 0;
+
+  try {
+    const res = await fetch('/api/workspace/page/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: activeSessionId,
+        page_number: currentPageNumber,
+        student_notes: notes,
+        is_completed: is_completed
+      })
+    });
+    const data = await res.json();
+    const statusEl = document.getElementById('ws-save-status');
+    if (statusEl) statusEl.textContent = `🛡️ Saved to disk at ${data.timestamp.slice(11)}`;
+    const fsStatusEl = document.getElementById('fs-save-status');
+    if (fsStatusEl) fsStatusEl.textContent = `🛡️ SQLite ${data.timestamp.slice(11)}`;
+  } catch (err) {
+    const statusEl = document.getElementById('ws-save-status');
+    if (statusEl) statusEl.textContent = '⚠️ Save error';
+    const fsStatusEl = document.getElementById('fs-save-status');
+    if (fsStatusEl) fsStatusEl.textContent = '⚠️ Save error';
+  }
+}
+
+function autoSaveNotesImmediately() {
+  if (!activeSessionId) return;
+  const notesEditor = document.getElementById('ws-notes-editor');
+  const isCompBox = document.getElementById('ws-is-completed');
+  if (!notesEditor) return;
+
+  const notes = notesEditor.value;
+  const is_completed = isCompBox && isCompBox.checked ? 1 : 0;
+
+  fetch('/api/workspace/page/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      session_id: activeSessionId,
+      page_number: currentPageNumber,
+      student_notes: notes,
+      is_completed: is_completed
+    })
+  });
+}
+
+function savePageExplicitly() {
+  autoSaveNotes();
+  alert(`✅ Saved Page ${currentPageNumber} to SQLite on disk! (Safe across laptop restarts)`);
+}
+
+// ----------------------------------------------------------------------------
+// Ingestion & Tree PDF Upload Modal
+// ----------------------------------------------------------------------------
+function toggleUploadModal() {
+  const modal = document.getElementById('modal-upload-tree');
+  if (modal) modal.classList.toggle('hidden');
+}
+
+async function submitTreePdfUpload() {
+  const subject = document.getElementById('upload-subject-select').value;
+  const title = document.getElementById('upload-doc-title').value.trim();
+  const fileInput = document.getElementById('upload-doc-file');
+  const btn = document.getElementById('btn-submit-upload');
+
+  if (!fileInput.files || fileInput.files.length === 0) {
+    alert('Please choose a PDF file.');
+    return;
+  }
+
+  const finalTitle = title || fileInput.files[0].name.replace('.pdf', '');
+  const categoryEl = document.getElementById('upload-category-select');
+  const category = categoryEl ? categoryEl.value : 'Solutions';
+
+  const formData = new FormData();
+  formData.append('title', finalTitle);
+  formData.append('subject', subject);
+  formData.append('category', category);
+  formData.append('file', fileInput.files[0]);
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Uploading & Rendering...';
+  }
+
+  try {
+    const res = await fetch('/api/workspace/upload-pdf', {
+      method: 'POST',
+      body: formData
+    });
+    if (!res.ok) throw new Error('Upload failed');
+    toggleUploadModal();
+    // Auto-expand uploaded subject
+    const treeRes = await fetch('/api/tree');
+    const treeData = await treeRes.json();
+    if (treeData && treeData.tree && treeData.tree[0] && treeData.tree[0].children) {
+      const matchSub = treeData.tree[0].children.find(s => s.code === subject);
+      if (matchSub) {
+        treeExpandedNodes.add(matchSub.id);
+        if (matchSub.children) {
+          matchSub.children.forEach(c => treeExpandedNodes.add(c.id));
+        }
+      }
+    }
+    await loadCourseTree();
+    await loadActiveWorkspace(1);
+    alert('✅ Upload complete! 1:1 Visual PDF Page is now loaded.');
+  } catch (e) {
+    alert('Error uploading PDF: ' + e);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Upload & Render 1:1 Canvas';
+    }
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Quick KaTeX Snippets
+// ----------------------------------------------------------------------------
+function insertFormulaSnippet(snippet, targetId = 'ws-notes-editor') {
+  const editor = document.getElementById(targetId);
+  if (!editor) return;
+  const start = editor.selectionStart || 0;
+  const end = editor.selectionEnd || 0;
+  const val = editor.value || '';
+  const insertion = ` $${snippet}$ `;
+  editor.value = val.substring(0, start) + insertion + val.substring(end);
+  editor.focus();
+  editor.selectionStart = editor.selectionEnd = start + insertion.length;
+  if (targetId === 'fs-notes-editor') {
+    syncFsNotesToMain();
+  } else {
+    debounceAutoSave();
+  }
+  renderFormulaPreview(snippet);
+}
+
+function renderFormulaPreview(latex) {
+  const drawer = document.getElementById('formula-preview-drawer');
+  const target = document.getElementById('formula-preview-target');
+  if (!drawer || !target || !window.katex) return;
+  drawer.classList.remove('hidden');
+  try {
+    katex.render(latex, target, { throwOnError: false });
+  } catch (e) {
+    target.textContent = latex;
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Focus Studio (Pomodoro + Audio)
+// ----------------------------------------------------------------------------
+async function loadFocusStats() {
+  try {
+    const res = await fetch('/api/focus/stats');
+    const data = await res.json();
+    document.getElementById('kpi-focus-mins').textContent = `${data.today_mins} mins`;
+    document.getElementById('kpi-streak').textContent = `🔥 ${data.streak} Day Streak`;
+  } catch (e) {}
+}
+
+// ============================================================================
+// FOCUS STUDIO & AMBIENT SOUNDSCAPE ENGINE
+// ============================================================================
+let pomodoroSessionCount = 1;
+
+let audioCtx = null;
+let brownNoiseNode = null;
+let brownNoiseGain = null;
+let binauralLeftOsc = null;
+let binauralRightOsc = null;
+let binauralGain = null;
+
+const htmlAudioElements = {
+  rain: null,
+  thunder: null,
+  library: null,
+  lofi: null
+};
+
+const mixerState = {
+  masterVol: 80,
+  isMuted: false,
+  activePreset: null,
+  channels: {
+    rain: { volume: 0, active: false, type: 'html', url: 'https://actions.google.com/sounds/v1/weather/rain_heavy_loud.ogg' },
+    thunder: { volume: 0, active: false, type: 'html', url: 'https://actions.google.com/sounds/v1/weather/thunderstorm.ogg' },
+    library: { volume: 0, active: false, type: 'html', url: 'https://actions.google.com/sounds/v1/ambiences/coffee_shop.ogg' },
+    brown: { volume: 0, active: false, type: 'synthetic' },
+    binaural: { volume: 0, active: false, type: 'synthetic' },
+    lofi: { volume: 0, active: false, type: 'html', url: 'https://streams.ilovemusic.de/iloveradio17.mp3' }
+  }
+};
+
+function getAudioContext() {
+  if (!audioCtx) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (AudioContextClass) {
+      audioCtx = new AudioContextClass();
+    }
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+  return audioCtx;
+}
+
+function startBrownNoise() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (!brownNoiseNode) {
+    const bufferSize = 2 * ctx.sampleRate;
+    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const output = noiseBuffer.getChannelData(0);
+    let lastOut = 0.0;
+    for (let i = 0; i < bufferSize; i++) {
+      const white = Math.random() * 2 - 1;
+      output[i] = (lastOut + (0.02 * white)) / 1.02;
+      lastOut = output[i];
+      output[i] *= 3.5;
+    }
+    brownNoiseNode = ctx.createBufferSource();
+    brownNoiseNode.buffer = noiseBuffer;
+    brownNoiseNode.loop = true;
+
+    brownNoiseGain = ctx.createGain();
+    const effectiveVol = (mixerState.channels.brown.volume / 100) * (mixerState.masterVol / 100);
+    brownNoiseGain.gain.setValueAtTime(effectiveVol, ctx.currentTime);
+
+    brownNoiseNode.connect(brownNoiseGain);
+    brownNoiseGain.connect(ctx.destination);
+    brownNoiseNode.start(0);
+  }
+}
+
+function stopBrownNoise() {
+  if (brownNoiseNode) {
+    try {
+      brownNoiseNode.stop();
+      brownNoiseNode.disconnect();
+    } catch (e) {}
+    brownNoiseNode = null;
+    brownNoiseGain = null;
+  }
+}
+
+function startBinauralBeats() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (!binauralLeftOsc) {
+    const merger = ctx.createChannelMerger(2);
+
+    binauralLeftOsc = ctx.createOscillator();
+    binauralRightOsc = ctx.createOscillator();
+    binauralLeftOsc.type = 'sine';
+    binauralRightOsc.type = 'sine';
+    binauralLeftOsc.frequency.setValueAtTime(200, ctx.currentTime);
+    binauralRightOsc.frequency.setValueAtTime(210, ctx.currentTime); // 10Hz Alpha difference
+
+    binauralGain = ctx.createGain();
+    const effectiveVol = (mixerState.channels.binaural.volume / 100) * (mixerState.masterVol / 100) * 0.45;
+    binauralGain.gain.setValueAtTime(effectiveVol, ctx.currentTime);
+
+    const gainL = ctx.createGain();
+    const gainR = ctx.createGain();
+    gainL.gain.value = 0.5;
+    gainR.gain.value = 0.5;
+
+    binauralLeftOsc.connect(gainL).connect(merger, 0, 0);
+    binauralRightOsc.connect(gainR).connect(merger, 0, 1);
+    merger.connect(binauralGain);
+    binauralGain.connect(ctx.destination);
+
+    binauralLeftOsc.start(0);
+    binauralRightOsc.start(0);
+  }
+}
+
+function stopBinauralBeats() {
+  if (binauralLeftOsc) {
+    try {
+      binauralLeftOsc.stop();
+      binauralRightOsc.stop();
+      binauralLeftOsc.disconnect();
+      binauralRightOsc.disconnect();
+    } catch (e) {}
+    binauralLeftOsc = null;
+    binauralRightOsc = null;
+    binauralGain = null;
+  }
+}
+
+function playZenChime() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const harmonics = [
+    { freq: 528, gain: 0.28, decay: 3.8 },
+    { freq: 1056, gain: 0.12, decay: 2.8 },
+    { freq: 1584, gain: 0.05, decay: 1.8 }
+  ];
+  harmonics.forEach(h => {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(h.freq, now);
+    g.gain.setValueAtTime(h.gain, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + h.decay);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + h.decay + 0.1);
+  });
+}
+
+function updateHtmlAudio(name) {
+  const ch = mixerState.channels[name];
+  if (!ch || ch.type !== 'html') return;
+
+  if (!htmlAudioElements[name]) {
+    const audio = new Audio();
+    audio.src = ch.url;
+    audio.loop = true;
+    audio.preload = 'auto';
+    audio.crossOrigin = 'anonymous';
+    htmlAudioElements[name] = audio;
+  }
+
+  const audio = htmlAudioElements[name];
+  const effectiveVol = (ch.volume / 100) * (mixerState.masterVol / 100);
+  audio.volume = Math.max(0, Math.min(1, effectiveVol));
+
+  if (ch.active && ch.volume > 0 && !mixerState.isMuted) {
+    if (audio.paused) {
+      audio.play().catch(() => {});
+    }
+  } else {
+    if (!audio.paused) {
+      audio.pause();
+    }
+  }
+}
+
+function syncAllAudioChannels() {
+  ['rain', 'thunder', 'library', 'lofi'].forEach(name => updateHtmlAudio(name));
+
+  const ctx = getAudioContext();
+  const brownCh = mixerState.channels.brown;
+  if (brownCh.active && brownCh.volume > 0 && !mixerState.isMuted) {
+    startBrownNoise();
+    if (brownNoiseGain && ctx) {
+      const vol = (brownCh.volume / 100) * (mixerState.masterVol / 100);
+      brownNoiseGain.gain.setValueAtTime(vol, ctx.currentTime);
+    }
+  } else {
+    stopBrownNoise();
+  }
+
+  const binCh = mixerState.channels.binaural;
+  if (binCh.active && binCh.volume > 0 && !mixerState.isMuted) {
+    startBinauralBeats();
+    if (binauralGain && ctx) {
+      const vol = (binCh.volume / 100) * (mixerState.masterVol / 100) * 0.45;
+      binauralGain.gain.setValueAtTime(vol, ctx.currentTime);
+    }
+  } else {
+    stopBinauralBeats();
+  }
+
+  updateAudioUI();
+}
+
+function toggleAudioChannel(name) {
+  getAudioContext();
+  const ch = mixerState.channels[name];
+  if (!ch) return;
+
+  ch.active = !ch.active;
+  if (ch.active && ch.volume === 0) {
+    ch.volume = 60;
+  }
+  syncAllAudioChannels();
+}
+
+function setChannelVolume(name, val) {
+  getAudioContext();
+  const ch = mixerState.channels[name];
+  if (!ch) return;
+
+  const num = parseInt(val, 10) || 0;
+  ch.volume = num;
+  ch.active = num > 0;
+  syncAllAudioChannels();
+}
+
+function setMasterVolume(val) {
+  const num = Math.max(0, Math.min(100, parseInt(val, 10) || 0));
+  mixerState.masterVol = num;
+  const label = document.getElementById('label-master-vol');
+  if (label) label.textContent = `${num}%`;
+  syncAllAudioChannels();
+}
+
+function applyAudioPreset(presetName) {
+  getAudioContext();
+  mixerState.activePreset = presetName;
+
+  // Reset all
+  Object.keys(mixerState.channels).forEach(k => {
+    mixerState.channels[k].volume = 0;
+    mixerState.channels[k].active = false;
+  });
+
+  if (presetName === 'monsoon') {
+    mixerState.channels.rain.volume = 70;
+    mixerState.channels.rain.active = true;
+    mixerState.channels.thunder.volume = 30;
+    mixerState.channels.thunder.active = true;
+  } else if (presetName === 'library') {
+    mixerState.channels.library.volume = 65;
+    mixerState.channels.library.active = true;
+    mixerState.channels.rain.volume = 20;
+    mixerState.channels.rain.active = true;
+  } else if (presetName === 'lofi') {
+    mixerState.channels.lofi.volume = 60;
+    mixerState.channels.lofi.active = true;
+    mixerState.channels.rain.volume = 20;
+    mixerState.channels.rain.active = true;
+  } else if (presetName === 'alpha') {
+    mixerState.channels.brown.volume = 55;
+    mixerState.channels.brown.active = true;
+    mixerState.channels.binaural.volume = 45;
+    mixerState.channels.binaural.active = true;
+  } else if (presetName === 'mute') {
+    mixerState.activePreset = null;
+  }
+
+  syncAllAudioChannels();
+}
+
+function toggleMasterAudio() {
+  getAudioContext();
+  const hasActive = Object.values(mixerState.channels).some(c => c.active && c.volume > 0);
+  if (hasActive) {
+    applyAudioPreset('mute');
+  } else {
+    applyAudioPreset(mixerState.activePreset || 'monsoon');
+  }
+}
+
+function updateAudioUI() {
+  // Update Channel Sliders & Cards
+  Object.keys(mixerState.channels).forEach(name => {
+    const ch = mixerState.channels[name];
+    const slider = document.getElementById(`slider-${name}`);
+    const label = document.getElementById(`vol-${name}-label`);
+    const btn = document.getElementById(`btn-channel-${name}`);
+    const card = document.getElementById(`channel-card-${name}`);
+
+    if (slider) slider.value = ch.volume;
+    if (label) label.textContent = `${ch.volume}%`;
+    if (btn) {
+      if (ch.active && ch.volume > 0) {
+        btn.textContent = 'On';
+        btn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition shadow-sm';
+      } else {
+        btn.textContent = 'Off';
+        btn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition border border-zinc-800';
+      }
+    }
+    if (card) {
+      if (ch.active && ch.volume > 0) {
+        card.classList.add('border-indigo-500/40', 'bg-indigo-950/20');
+        card.classList.remove('border-zinc-800');
+      } else {
+        card.classList.remove('border-indigo-500/40', 'bg-indigo-950/20');
+        card.classList.add('border-zinc-800');
+      }
+    }
+  });
+
+  // Update Preset Buttons Highlighting
+  ['monsoon', 'library', 'lofi', 'alpha'].forEach(p => {
+    const btn = document.getElementById(`preset-btn-${p}`);
+    if (btn) {
+      if (mixerState.activePreset === p) {
+        btn.classList.add('border-indigo-500', 'bg-zinc-800');
+        btn.classList.remove('border-zinc-800', 'bg-zinc-900/90');
+      } else {
+        btn.classList.remove('border-indigo-500', 'bg-zinc-800');
+        btn.classList.add('border-zinc-800', 'bg-zinc-900/90');
+      }
+    }
+  });
+
+  // Active Soundscape Summary Text
+  const activeChannels = Object.entries(mixerState.channels)
+    .filter(([_, c]) => c.active && c.volume > 0)
+    .map(([k, c]) => `${k.charAt(0).toUpperCase() + k.slice(1)} (${c.volume}%)`);
+
+  const hasSound = activeChannels.length > 0;
+  const summaryStr = hasSound ? activeChannels.slice(0, 2).join(' + ') : 'Silent';
+
+  // Live Badge in Focus Studio
+  const liveBadge = document.getElementById('mixer-live-badge');
+  const liveText = document.getElementById('mixer-live-text');
+  if (liveBadge && liveText) {
+    if (hasSound) {
+      liveBadge.classList.remove('hidden');
+      liveBadge.classList.add('flex');
+      liveText.textContent = `Playing: ${summaryStr}`;
+    } else {
+      liveBadge.classList.add('hidden');
+      liveBadge.classList.remove('flex');
+    }
+  }
+
+  // Top HUD Header Mini-Player Pill
+  const hudIcon = document.getElementById('hud-audio-icon');
+  const hudLabel = document.getElementById('hud-audio-label');
+  const hudBtn = document.getElementById('hud-audio-btn');
+  if (hudLabel) {
+    hudLabel.textContent = hasSound ? summaryStr : 'Ambient: Off';
+    if (hasSound) {
+      hudLabel.className = 'font-mono text-emerald-400 font-semibold text-[11px]';
+    } else {
+      hudLabel.className = 'font-mono text-zinc-400 group-hover:text-zinc-200 text-[11px]';
+    }
+  }
+  if (hudIcon) {
+    hudIcon.textContent = hasSound ? '🎵' : '🎧';
+  }
+  if (hudBtn) {
+    hudBtn.innerHTML = hasSound ? '<i data-lucide="pause" class="w-3.5 h-3.5 text-emerald-400"></i>' : '<i data-lucide="play" class="w-3.5 h-3.5"></i>';
+  }
+
+  // Fullscreen Modal Audio Toggle
+  const fsLabel = document.getElementById('fs-audio-label');
+  const fsIcon = document.getElementById('fs-audio-icon');
+  const fsBtn = document.getElementById('fs-audio-btn');
+  if (fsLabel) {
+    fsLabel.textContent = hasSound ? `Audio: ${summaryStr}` : 'Audio Off';
+  }
+  if (fsIcon) {
+    fsIcon.textContent = hasSound ? '🎵' : '🎧';
+  }
+  if (fsBtn) {
+    if (hasSound) {
+      fsBtn.className = 'flex items-center gap-1.5 bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition';
+    } else {
+      fsBtn.className = 'flex items-center gap-1.5 bg-zinc-850 hover:bg-zinc-750 text-zinc-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-zinc-700 transition';
+    }
+  }
+
+  if (window.lucide) lucide.createIcons();
+}
+
+async function loadFocusStats() {
+  try {
+    const res = await fetch('/api/focus/stats');
+    const data = await res.json();
+    const minsEl = document.getElementById('kpi-focus-mins');
+    const streakEl = document.getElementById('kpi-streak');
+    if (minsEl) minsEl.textContent = `${data.today_mins} mins`;
+    if (streakEl) streakEl.textContent = `🔥 ${data.streak} Day Streak`;
+  } catch (e) {}
+}
+
+function setTimerMode(mins) {
+  currentTimerModeMinutes = mins;
+  timerSecondsRemaining = mins * 60;
+  updateTimerDisplay();
+
+  ['50', '25', '90'].forEach(m => {
+    const btn = document.getElementById(`timer-btn-${m}`);
+    if (btn) {
+      if (m === String(mins)) {
+        btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition shadow-sm';
+      } else {
+        btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-zinc-850 text-zinc-400 hover:text-white transition';
+      }
+    }
+  });
+
+  if (isTimerRunning) toggleTimer();
+}
+
+function toggleTimer() {
+  const btn = document.getElementById('timer-toggle-btn');
+  if (isTimerRunning) {
+    clearInterval(timerInterval);
+    isTimerRunning = false;
+    if (btn) {
+      btn.innerHTML = '<i data-lucide="play" class="w-4 h-4"></i><span>Resume Focus</span>';
+    }
+  } else {
+    isTimerRunning = true;
+    if (btn) {
+      btn.innerHTML = '<i data-lucide="pause" class="w-4 h-4"></i><span>Pause Focus</span>';
+    }
+
+    // Auto-play ambient audio if requested
+    const autoAmbient = document.getElementById('check-auto-ambient');
+    const hasSound = Object.values(mixerState.channels).some(c => c.active && c.volume > 0);
+    if (autoAmbient && autoAmbient.checked && !hasSound) {
+      applyAudioPreset('monsoon');
+    }
+
+    timerInterval = setInterval(() => {
+      timerSecondsRemaining--;
+      updateTimerDisplay();
+      if (timerSecondsRemaining <= 0) {
+        clearInterval(timerInterval);
+        isTimerRunning = false;
+        playZenChime();
+        pomodoroSessionCount++;
+        const scEl = document.getElementById('pomodoro-session-count');
+        if (scEl) scEl.textContent = `Session #${pomodoroSessionCount}`;
+        alert('🎉 Focus Session Finished! Great work!');
+        logFocusMins();
+      }
+    }, 1000);
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
+function resetTimer() {
+  clearInterval(timerInterval);
+  isTimerRunning = false;
+  timerSecondsRemaining = currentTimerModeMinutes * 60;
+  updateTimerDisplay();
+  const btn = document.getElementById('timer-toggle-btn');
+  if (btn) {
+    btn.innerHTML = '<i data-lucide="play" class="w-4 h-4"></i><span>Start Focus</span>';
+    if (window.lucide) lucide.createIcons();
+  }
+}
+
+function updateTimerDisplay() {
+  const mins = Math.floor(timerSecondsRemaining / 60);
+  const secs = timerSecondsRemaining % 60;
+  const disp = document.getElementById('timer-display');
+  if (disp) {
+    disp.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  const progressBar = document.getElementById('timer-progress-bar');
+  if (progressBar && currentTimerModeMinutes > 0) {
+    const pct = Math.max(0, Math.min(100, (timerSecondsRemaining / (currentTimerModeMinutes * 60)) * 100));
+    progressBar.style.width = `${pct}%`;
+  }
+}
+
+async function logFocusMins() {
+  try {
+    await fetch('/api/focus/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ duration_mins: currentTimerModeMinutes, mode: 'Focus Studio' })
+    });
+    loadFocusStats();
+    alert(`✅ Logged ${currentTimerModeMinutes} minutes to your focus history!`);
+  } catch (e) {}
+}
+
+// ----------------------------------------------------------------------------
+// Formula Lab (KaTeX)
+// ----------------------------------------------------------------------------
+function renderFormulaLive() {
+  const input = document.getElementById('formula-latex-input');
+  const output = document.getElementById('formula-render-output');
+  if (!input || !output) return;
+
+  try {
+    katex.render(input.value, output, {
+      throwOnError: false,
+      displayMode: true
+    });
+  } catch (e) {
+    output.textContent = e.message;
+  }
+}
+
+async function explainFormula() {
+  const latex = document.getElementById('formula-latex-input').value;
+  const box = document.getElementById('formula-explanation-box');
+  const content = document.getElementById('formula-explanation-content');
+  box.classList.remove('hidden');
+  content.textContent = 'AI is analyzing physical dimensions, governing laws, and SI units...';
+
+  try {
+    const res = await fetch('/api/formula/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ latex })
+    });
+    const data = await res.json();
+    content.textContent = data.explanation;
+  } catch (e) {
+    content.textContent = 'Failed to explain formula: ' + e;
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Assignment Generator
+// ----------------------------------------------------------------------------
+async function generateAssignmentDraft() {
+  const topic = document.getElementById('gen-assign-topic').value;
+  const tone = document.getElementById('gen-assign-tone').value;
+  const word_count = document.getElementById('gen-assign-words').value;
+  const language = document.getElementById('gen-assign-lang').value;
+
+  if (!topic) {
+    alert('Please enter an assignment topic.');
+    return;
+  }
+
+  const btn = document.getElementById('btn-gen-assign');
+  btn.textContent = '✨ Gemini is Drafting... (Please wait)';
+  btn.disabled = true;
+
+  try {
+    const res = await fetch('/api/assignment/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic, tone, word_count, language })
+    });
+    const data = await res.json();
+    document.getElementById('gen-assign-output-box').classList.remove('hidden');
+    document.getElementById('gen-assign-output-text').textContent = data.content;
+  } catch (e) {
+    alert('Failed to generate assignment: ' + e);
+  } finally {
+    btn.textContent = '🚀 Generate Complete Assignment Draft';
+    btn.disabled = false;
+  }
+}
+
+function copyGeneratedDraft() {
+  const text = document.getElementById('gen-assign-output-text').textContent;
+  navigator.clipboard.writeText(text);
+  alert('Copied to clipboard!');
+}
+
+// ----------------------------------------------------------------------------
+// Presentation Generator
+// ----------------------------------------------------------------------------
+async function generatePresentationDeck() {
+  const topic = document.getElementById('ppt-topic').value;
+  const num_slides = document.getElementById('ppt-num-slides').value;
+
+  if (!topic) {
+    alert('Please enter a presentation topic.');
+    return;
+  }
+
+  const btn = document.getElementById('btn-gen-ppt');
+  btn.textContent = '📊 Generating PowerPoint Slides...';
+  btn.disabled = true;
+
+  try {
+    const res = await fetch('/api/presentation/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic, num_slides })
+    });
+    const data = await res.json();
+    document.getElementById('ppt-download-box').classList.remove('hidden');
+    document.getElementById('ppt-download-link').href = data.download_url;
+  } catch (e) {
+    alert('Failed to generate presentation: ' + e);
+  } finally {
+    btn.textContent = '📊 Generate & Download .pptx File';
+    btn.disabled = false;
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Deadlines & Tasks
+// ----------------------------------------------------------------------------
+async function loadTasks() {
+  try {
+    const res = await fetch('/api/tasks');
+    const data = await res.json();
+    const list = data.tasks || [];
+    
+    document.getElementById('kpi-total-tasks').textContent = list.length;
+    const completed = list.filter(t => t.status === 'Completed').length;
+    const rate = list.length ? Math.round((completed / list.length) * 100) : 0;
+    document.getElementById('kpi-completion-rate').textContent = `${rate}%`;
+
+    const container = document.getElementById('tasks-list-container');
+    if (!container) return;
+
+    if (list.length === 0) {
+      container.innerHTML = '<div class="text-xs text-zinc-500 py-4 text-center">No tasks recorded yet. Add one above!</div>';
+      return;
+    }
+
+    container.innerHTML = list.map(t => `
+      <div class="glass-card rounded-lg p-3 flex items-center justify-between border border-zinc-800">
+        <div class="flex items-center gap-3">
+          <input type="checkbox" ${t.status === 'Completed' ? 'checked' : ''} onchange="toggleTaskStatus(${t.id}, this.checked)" class="rounded bg-zinc-900 border-zinc-700 text-indigo-600 focus:ring-0">
+          <div>
+            <div class="text-xs font-bold text-white ${t.status === 'Completed' ? 'line-through text-zinc-500' : ''}">${t.title}</div>
+            <div class="text-[11px] text-zinc-400">${t.subject} • Due: ${t.due_date}</div>
+          </div>
+        </div>
+        <span class="text-[10px] font-mono px-2 py-0.5 rounded ${t.priority === 'High' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/30' : 'bg-zinc-800 text-zinc-400'}">${t.priority}</span>
+      </div>
+    `).join('');
+  } catch (e) {}
+}
+
+async function addNewTask() {
+  const title = document.getElementById('task-title').value;
+  const subject = document.getElementById('task-subject').value;
+  const due_date = document.getElementById('task-due-date').value;
+
+  if (!title || !due_date) {
+    alert('Please enter title and due date.');
+    return;
+  }
+
+  await fetch('/api/tasks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, subject, due_date, priority: 'High' })
+  });
+
+  document.getElementById('task-title').value = '';
+  document.getElementById('task-subject').value = '';
+  loadTasks();
+}
+
+async function toggleTaskStatus(taskId, isChecked) {
+  await fetch(`/api/tasks/${taskId}/status`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: isChecked ? 'Completed' : 'Not Started' })
+  });
+  loadTasks();
+}
+
+// ----------------------------------------------------------------------------
+// API Key Modal
+// ----------------------------------------------------------------------------
+function toggleKeyModal() {
+  const m = document.getElementById('modal-key');
+  m.classList.toggle('hidden');
+}
+
+async function saveApiKeyModal() {
+  const key = document.getElementById('modal-api-key-input').value;
+  if (!key) return;
+  await fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ api_key: key })
+  });
+  alert('API Key saved to .env on disk!');
+  toggleKeyModal();
+  location.reload();
+}
+
+// ============================================================================
+// Web Speech API Voice-to-Notes Engine (100% Free, Native Client-Side)
+// ============================================================================
+let speechRecognitionInstance = null;
+let isVoiceTypingActive = false;
+let isVoiceManualStop = false;
+let currentVoiceLanguage = 'en-IN'; // 'en-IN' (Indian English / Hinglish) | 'hi-IN' (Hindi)
+
+function initSpeechRecognition() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    alert('Web Speech API is not supported in this browser. Please use Google Chrome, Microsoft Edge, or Brave for Voice Typing.');
+    return null;
+  }
+
+  const rec = new SpeechRecognition();
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.lang = currentVoiceLanguage;
+
+  rec.onstart = () => {
+    isVoiceTypingActive = true;
+    isVoiceManualStop = false;
+    updateVoiceUI(true);
+  };
+
+  rec.onresult = (event) => {
+    let interimTranscript = '';
+    let finalTranscript = '';
+
+    for (let i = event.resultIndex; i < event.results.length; ++i) {
+      const res = event.results[i];
+      if (res.isFinal) {
+        finalTranscript += res[0].transcript;
+      } else {
+        interimTranscript += res[0].transcript;
+      }
+    }
+
+    // Live streaming visual feedback
+    const activeInterim = document.getElementById(isFullscreenPdf ? 'fs-voice-interim-text' : 'ws-voice-interim-text');
+    if (activeInterim) {
+      activeInterim.textContent = interimTranscript || finalTranscript || 'Listening...';
+    }
+
+    // When a complete phrase is transcribed, process macros and insert into notes
+    if (finalTranscript.trim()) {
+      if (/\b(stop dictation|stop voice|stop listening)\b/i.test(finalTranscript)) {
+        stopVoiceTyping();
+        return;
+      }
+      const processed = applyVoiceMacros(finalTranscript);
+      insertVoiceTextAtCursor(processed);
+    }
+  };
+
+  rec.onerror = (event) => {
+    console.warn('Speech Recognition error event:', event.error);
+    if (event.error === 'not-allowed') {
+      alert('Microphone access was denied. Please allow microphone permission in your browser address bar to use Voice Typing.');
+      stopVoiceTyping();
+    }
+  };
+
+  rec.onend = () => {
+    if (isVoiceTypingActive && !isVoiceManualStop) {
+      try {
+        rec.start();
+      } catch (err) {
+        isVoiceTypingActive = false;
+        updateVoiceUI(false);
+      }
+    } else {
+      isVoiceTypingActive = false;
+      updateVoiceUI(false);
+    }
+  };
+
+  return rec;
+}
+
+function toggleVoiceTyping() {
+  if (isVoiceTypingActive) {
+    stopVoiceTyping();
+  } else {
+    startVoiceTyping();
+  }
+}
+
+function startVoiceTyping() {
+  if (isVoiceTypingActive) return;
+  isVoiceManualStop = false;
+
+  if (!speechRecognitionInstance) {
+    speechRecognitionInstance = initSpeechRecognition();
+  }
+  if (!speechRecognitionInstance) return;
+
+  speechRecognitionInstance.lang = currentVoiceLanguage;
+  try {
+    speechRecognitionInstance.start();
+  } catch (err) {
+    console.log('Recognition start notification:', err.message);
+  }
+}
+
+function stopVoiceTyping() {
+  isVoiceManualStop = true;
+  isVoiceTypingActive = false;
+  if (speechRecognitionInstance) {
+    try {
+      speechRecognitionInstance.stop();
+    } catch (e) {}
+  }
+  updateVoiceUI(false);
+}
+
+function toggleVoiceLanguage() {
+  currentVoiceLanguage = (currentVoiceLanguage === 'en-IN') ? 'hi-IN' : 'en-IN';
+  
+  const badgeText = currentVoiceLanguage === 'en-IN' ? '🇮🇳 en-IN' : '🇮🇳 hi-IN';
+  const b1 = document.getElementById('ws-voice-lang-badge');
+  const b2 = document.getElementById('fs-voice-lang-badge');
+  if (b1) b1.textContent = badgeText;
+  if (b2) b2.textContent = badgeText;
+
+  if (isVoiceTypingActive && speechRecognitionInstance) {
+    isVoiceManualStop = true;
+    speechRecognitionInstance.stop();
+    setTimeout(() => {
+      startVoiceTyping();
+    }, 200);
+  }
+}
+
+function updateVoiceUI(isActive) {
+  // 1. Normal Workspace UI
+  const wsBtn = document.getElementById('btn-ws-voice-typing');
+  const wsText = document.getElementById('ws-voice-btn-text');
+  const wsIcon = document.getElementById('ws-voice-mic-icon');
+  const wsStatus = document.getElementById('ws-voice-status-bar');
+  const wsInterim = document.getElementById('ws-voice-interim-text');
+
+  // 2. Fullscreen UI
+  const fsBtn = document.getElementById('btn-fs-voice-typing');
+  const fsText = document.getElementById('fs-voice-btn-text');
+  const fsIcon = document.getElementById('fs-voice-mic-icon');
+  const fsStatus = document.getElementById('fs-voice-status-bar');
+  const fsInterim = document.getElementById('fs-voice-interim-text');
+
+  if (isActive) {
+    if (wsBtn) {
+      wsBtn.classList.remove('bg-zinc-900', 'text-zinc-300', 'border-zinc-750');
+      wsBtn.classList.add('bg-rose-600', 'text-white', 'border-rose-400', 'animate-pulse');
+    }
+    if (wsText) wsText.textContent = 'Listening...';
+    if (wsIcon) wsIcon.classList.add('text-white');
+    if (wsStatus) wsStatus.classList.remove('hidden');
+    if (wsInterim) wsInterim.textContent = 'Speak now (speak naturally in Hinglish/English)...';
+
+    if (fsBtn) {
+      fsBtn.classList.remove('bg-zinc-900', 'text-zinc-300', 'border-zinc-750');
+      fsBtn.classList.add('bg-rose-600', 'text-white', 'border-rose-400', 'animate-pulse');
+    }
+    if (fsText) fsText.textContent = 'Listening...';
+    if (fsIcon) fsIcon.classList.add('text-white');
+    if (fsStatus) fsStatus.classList.remove('hidden');
+    if (fsInterim) fsInterim.textContent = 'Speak now (speak naturally in Hinglish/English)...';
+  } else {
+    if (wsBtn) {
+      wsBtn.classList.add('bg-zinc-900', 'text-zinc-300', 'border-zinc-750');
+      wsBtn.classList.remove('bg-rose-600', 'text-white', 'border-rose-400', 'animate-pulse');
+    }
+    if (wsText) wsText.textContent = 'Voice Typing';
+    if (wsIcon) wsIcon.classList.remove('text-white');
+    if (wsStatus) wsStatus.classList.add('hidden');
+
+    if (fsBtn) {
+      fsBtn.classList.add('bg-zinc-900', 'text-zinc-300', 'border-zinc-750');
+      fsBtn.classList.remove('bg-rose-600', 'text-white', 'border-rose-400', 'animate-pulse');
+    }
+    if (fsText) fsText.textContent = 'Voice Typing';
+    if (fsIcon) fsIcon.classList.remove('text-white');
+    if (fsStatus) fsStatus.classList.add('hidden');
+  }
+
+  if (window.lucide) lucide.createIcons();
+}
+
+function applyVoiceMacros(rawText) {
+  let text = rawText;
+
+  // Punctuation & Formatting macros
+  text = text.replace(/\b(new line|next line)\b/gi, '\n');
+  text = text.replace(/\b(new paragraph)\b/gi, '\n\n');
+  text = text.replace(/\b(bullet point|bullet)\b/gi, '\n- ');
+  text = text.replace(/\b(comma)\b/gi, ',');
+  text = text.replace(/\b(question mark)\b/gi, '?');
+  text = text.replace(/\b(full stop|period)\b/gi, '.');
+  text = text.replace(/\b(colon)\b/gi, ':');
+  text = text.replace(/\b(semicolon)\b/gi, ';');
+  text = text.replace(/\b(dash|hyphen)\b/gi, ' - ');
+  text = text.replace(/\b(equal to|equals)\b/gi, ' = ');
+
+  // Mathematical & KaTeX shortcuts spoken out loud
+  text = text.replace(/\b(fraction a by b|fraction a over b)\b/gi, ' $\\frac{a}{b}$ ');
+  text = text.replace(/\b(summation)\b/gi, ' $\\sum$ ');
+  text = text.replace(/\b(integral a to b)\b/gi, ' $\\int_{a}^{b} f(x) \\, dx$ ');
+  text = text.replace(/\b(integral)\b/gi, ' $\\int$ ');
+  text = text.replace(/\b(theta)\b/gi, ' $\\theta$ ');
+  text = text.replace(/\b(lambda)\b/gi, ' $\\lambda$ ');
+  text = text.replace(/\b(sigma)\b/gi, ' $\\sigma$ ');
+  text = text.replace(/\b(alpha)\b/gi, ' $\\alpha$ ');
+  text = text.replace(/\b(beta)\b/gi, ' $\\beta$ ');
+  text = text.replace(/\b(delta)\b/gi, ' $\\Delta$ ');
+  text = text.replace(/\b(pi)\b/gi, ' $\\pi$ ');
+  text = text.replace(/\b(infinity)\b/gi, ' $\\infty$ ');
+
+  return text;
+}
+
+function insertVoiceTextAtCursor(textToInsert) {
+  const targetId = isFullscreenPdf ? 'fs-notes-editor' : 'ws-notes-editor';
+  const editor = document.getElementById(targetId);
+  if (!editor) return;
+
+  const start = editor.selectionStart ?? editor.value.length;
+  const end = editor.selectionEnd ?? editor.value.length;
+  const currentVal = editor.value || '';
+
+  // Ensure natural spacing between consecutive spoken phrases
+  let prefix = '';
+  if (start > 0) {
+    const prevChar = currentVal[start - 1];
+    if (prevChar !== ' ' && prevChar !== '\n' && prevChar !== '\t') {
+      prefix = ' ';
+    }
+  }
+
+  const cleanInsertion = prefix + textToInsert.trimStart();
+  editor.value = currentVal.substring(0, start) + cleanInsertion + currentVal.substring(end);
+  
+  const newPos = start + cleanInsertion.length;
+  editor.selectionStart = newPos;
+  editor.selectionEnd = newPos;
+
+  // Auto-sync editors and save to SQLite
+  if (isFullscreenPdf) {
+    syncFsNotesToMain();
+  } else {
+    const fsEditor = document.getElementById('fs-notes-editor');
+    if (fsEditor) fsEditor.value = editor.value;
+    debounceAutoSave();
+  }
+}
+
+// ============================================================================
+// EYE-CARE COMFORT STUDIO, 20-20-20 REST GUARDIAN & "SUNO & LIKHO" ENGINE
+// ============================================================================
+
+const EYE_CARE_STORAGE_KEY = 'studybuddy_eyecare';
+const EYE_PDF_FILTERS = [
+  { id: 'none', icon: '☀️', shortLabel: 'Orig', cssClass: 'pdf-filter-none' },
+  { id: 'warm', icon: '📜', shortLabel: 'Warm', cssClass: 'pdf-filter-warm' },
+  { id: 'dark', icon: '🌙', shortLabel: 'Dark', cssClass: 'pdf-filter-dark' },
+  { id: 'green', icon: '🌿', shortLabel: 'E-Ink', cssClass: 'pdf-filter-green' }
+];
+const SUNO_SPEED_PRESETS = [
+  { rate: 0.78, label: '0.78x Write' },
+  { rate: 0.90, label: '0.90x Med' },
+  { rate: 1.05, label: '1.05x Fast' },
+  { rate: 0.65, label: '0.65x Slow' }
+];
+
+let eyeCareState = {
+  pdfFilter: 'none',
+  amberLevel: 0,
+  dimLevel: 100,
+  restGuardianEnabled: false,
+  sharpnessScale: 2.25, // 1.5 (Normal), 2.0 (Crisp HD), 2.5 (Ultra Retina)
+  contrastBoost: 115    // 100% to 145% contrast enhancement (115% vector smooth default)
+};
+
+function getPdfOutputScale() {
+  const dpr = window.devicePixelRatio || 1;
+  const chosenClarity = (eyeCareState && eyeCareState.sharpnessScale) ? eyeCareState.sharpnessScale : 2.25;
+  return Math.max(dpr, chosenClarity);
+}
+
+let eyeGuardianIntervalId = null;
+let eyeGuardianSecondsLeft = 20 * 60;
+let eyeBreakCountdownId = null;
+let eyeBreakSecondsLeft = 20;
+
+let sunoChunks = [];
+let sunoChunkIndex = 0;
+let sunoIsPlaying = false;
+let sunoIsPaused = false;
+let sunoActiveSource = null;
+let sunoSpeedIdx = 0;
+let sunoPauseTimerId = null;
+let sunoEmptyMsgTimerId = null;
+
+function loadEyeCarePrefs() {
+  try {
+    const saved = localStorage.getItem(EYE_CARE_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === 'object') {
+        eyeCareState.pdfFilter = EYE_PDF_FILTERS.some(f => f.id === parsed.pdfFilter) ? parsed.pdfFilter : 'none';
+        eyeCareState.amberLevel = Math.max(0, Math.min(45, Number(parsed.amberLevel) || 0));
+        eyeCareState.dimLevel = Math.max(60, Math.min(100, Number(parsed.dimLevel) || 100));
+        eyeCareState.restGuardianEnabled = Boolean(parsed.restGuardianEnabled);
+        if (parsed.sharpnessScale) {
+          eyeCareState.sharpnessScale = Math.max(1.25, Math.min(3.0, Number(parsed.sharpnessScale) || 2.25));
+        }
+        if (parsed.contrastBoost) {
+          eyeCareState.contrastBoost = Math.max(100, Math.min(145, Number(parsed.contrastBoost) || 115));
+        }
+      }
+    }
+  } catch (err) {
+    // Ignore storage parse issues
+  }
+  document.documentElement.style.setProperty('--pdf-contrast-boost', (eyeCareState.contrastBoost / 100).toFixed(2));
+  applyEyeCareSettings();
+  updateSharpnessUI();
+  if (eyeCareState.restGuardianEnabled) {
+    startEyeRestGuardianTimer();
+  } else {
+    updateEyeGuardianUI();
+  }
+}
+
+function saveEyeCarePrefs() {
+  try {
+    localStorage.setItem(EYE_CARE_STORAGE_KEY, JSON.stringify(eyeCareState));
+  } catch (err) {
+    // Ignore storage quota issues
+  }
+}
+
+function applyEyeCareSettings() {
+  // 1. Apply PDF filter class to both normal and fullscreen canvases
+  const canvases = [
+    document.getElementById('pdf-page-canvas'),
+    document.getElementById('fs-page-canvas')
+  ];
+  const activeMeta = EYE_PDF_FILTERS.find(f => f.id === eyeCareState.pdfFilter) || EYE_PDF_FILTERS[0];
+  canvases.forEach(canvas => {
+    if (!canvas) return;
+    EYE_PDF_FILTERS.forEach(f => canvas.classList.remove(f.cssClass));
+    canvas.classList.add(activeMeta.cssClass);
+  });
+
+  // Sync workspace & modal filter button highlights
+  EYE_PDF_FILTERS.forEach(f => {
+    const isActive = f.id === activeMeta.id;
+    const wsBtn = document.getElementById(`ws-ef-${f.id}`);
+    if (wsBtn) {
+      wsBtn.classList.toggle('bg-amber-500/20', isActive);
+      wsBtn.classList.toggle('text-amber-300', isActive);
+      wsBtn.classList.toggle('border-amber-500/50', isActive);
+      wsBtn.classList.toggle('text-zinc-400', !isActive);
+    }
+    const mcBtn = document.getElementById(`mc-ef-${f.id}`);
+    if (mcBtn) {
+      mcBtn.classList.toggle('border-amber-400', isActive);
+      mcBtn.classList.toggle('bg-amber-500/10', isActive);
+      mcBtn.classList.toggle('ring-1', isActive);
+      mcBtn.classList.toggle('ring-amber-400/40', isActive);
+      mcBtn.classList.toggle('border-zinc-800', !isActive);
+    }
+  });
+
+  const fsIcon = document.getElementById('fs-eyecare-icon');
+  const fsLabel = document.getElementById('fs-eyecare-label');
+  if (fsIcon) fsIcon.textContent = activeMeta.icon;
+  if (fsLabel) fsLabel.textContent = activeMeta.shortLabel;
+
+  // 2. Apply Blue-Light Amber Shield Overlay
+  const amberEl = document.getElementById('eye-shield-amber');
+  if (amberEl) {
+    amberEl.style.opacity = (eyeCareState.amberLevel / 100).toFixed(2);
+  }
+  const amberSlider = document.getElementById('slider-eyecare-amber');
+  const amberLabel = document.getElementById('label-eyecare-amber');
+  if (amberSlider) amberSlider.value = eyeCareState.amberLevel;
+  if (amberLabel) amberLabel.textContent = `${eyeCareState.amberLevel}%`;
+
+  // 3. Apply Screen Brightness Dimmer Overlay
+  const dimEl = document.getElementById('eye-shield-dimmer');
+  if (dimEl) {
+    dimEl.style.opacity = ((100 - eyeCareState.dimLevel) / 100).toFixed(2);
+  }
+  const dimSlider = document.getElementById('slider-eyecare-dim');
+  const dimLabel = document.getElementById('label-eyecare-dim');
+  if (dimSlider) dimSlider.value = eyeCareState.dimLevel;
+  if (dimLabel) dimLabel.textContent = `${eyeCareState.dimLevel}%`;
+
+  // 4. Subtle glow on HUD & FS Eye-Care buttons when any protection is active
+  const anyActive = (
+    eyeCareState.pdfFilter !== 'none' ||
+    eyeCareState.amberLevel > 0 ||
+    eyeCareState.dimLevel < 100 ||
+    eyeCareState.restGuardianEnabled
+  );
+  const hudBtn = document.getElementById('hud-eyecare-btn');
+  if (hudBtn) {
+    hudBtn.classList.toggle('border-amber-500/60', anyActive);
+    hudBtn.classList.toggle('bg-amber-950/30', anyActive);
+  }
+  const fsSettingsBtn = document.getElementById('fs-eyecare-settings-btn');
+  if (fsSettingsBtn) {
+    fsSettingsBtn.classList.toggle('border-amber-500/60', anyActive);
+    fsSettingsBtn.classList.toggle('bg-amber-950/30', anyActive);
+  }
+}
+
+function setPdfEyeFilter(filterId) {
+  if (!EYE_PDF_FILTERS.some(f => f.id === filterId)) return;
+  eyeCareState.pdfFilter = filterId;
+  applyEyeCareSettings();
+  saveEyeCarePrefs();
+}
+
+function cyclePdfEyeFilter() {
+  const idx = EYE_PDF_FILTERS.findIndex(f => f.id === eyeCareState.pdfFilter);
+  const next = EYE_PDF_FILTERS[(idx + 1) % EYE_PDF_FILTERS.length];
+  setPdfEyeFilter(next.id);
+}
+
+function updateBlueLightAmber(val) {
+  eyeCareState.amberLevel = Math.max(0, Math.min(45, parseInt(val, 10) || 0));
+  applyEyeCareSettings();
+  saveEyeCarePrefs();
+}
+
+function updateScreenDimmer(val) {
+  const parsed = parseInt(val, 10);
+  eyeCareState.dimLevel = Math.max(60, Math.min(100, Number.isNaN(parsed) ? 100 : parsed));
+  applyEyeCareSettings();
+  saveEyeCarePrefs();
+}
+
+function toggleEyeCareModal(forceState) {
+  const modal = document.getElementById('modal-eyecare');
+  if (!modal) return;
+  const shouldOpen = typeof forceState === 'boolean' ? forceState : modal.classList.contains('hidden');
+  if (shouldOpen) {
+    applyEyeCareSettings();
+    updateEyeGuardianUI();
+    updateSharpnessUI();
+    modal.classList.remove('hidden');
+    if (window.lucide) lucide.createIcons();
+  } else {
+    modal.classList.add('hidden');
+  }
+}
+
+function updateSharpnessUI() {
+  const scale = eyeCareState.sharpnessScale || 2.25;
+  const labelText = scale >= 2.4 ? '2.5x HD' : (scale >= 1.9 ? '2.0x HD' : '1.5x');
+  
+  const wsLabel = document.getElementById('ws-label-sharpness');
+  if (wsLabel) wsLabel.textContent = labelText;
+  
+  const fsLabel = document.getElementById('fs-label-sharpness');
+  if (fsLabel) fsLabel.textContent = labelText;
+
+  const modalLabel = document.getElementById('label-eyecare-sharpness');
+  if (modalLabel) modalLabel.textContent = `${scale.toFixed(2).replace(/\.00$/, '')}x ${scale >= 2.4 ? 'Ultra' : (scale >= 1.9 ? 'Crisp' : 'Normal')}`;
+
+  [1.5, 2.0, 2.5].forEach(val => {
+    const key = String(val).replace('.', '');
+    const btn = document.getElementById(`btn-sharpness-${key}`);
+    if (btn) {
+      const isSel = Math.abs(scale - val) < 0.2;
+      btn.classList.toggle('border-indigo-500', isSel);
+      btn.classList.toggle('bg-indigo-950/40', isSel);
+      btn.classList.toggle('ring-1', isSel);
+      btn.classList.toggle('ring-indigo-500/40', isSel);
+      btn.classList.toggle('border-zinc-800', !isSel);
+      btn.classList.toggle('bg-zinc-900', !isSel);
+    }
+  });
+
+  const contrastSlider = document.getElementById('slider-eyecare-contrast');
+  const contrastLabel = document.getElementById('label-eyecare-contrast');
+  if (contrastSlider) contrastSlider.value = eyeCareState.contrastBoost;
+  if (contrastLabel) contrastLabel.textContent = `${eyeCareState.contrastBoost}%`;
+}
+
+function renderPdfPage(pageNum) {
+  return renderVisualPdfPage(currentPdfUrl, pageNum || currentPageNumber);
+}
+
+function setPdfSharpness(scale) {
+  eyeCareState.sharpnessScale = Math.max(1.25, Math.min(3.0, Number(scale) || 2.25));
+  saveEyeCarePrefs();
+  updateSharpnessUI();
+  if (currentPdfDoc) {
+    if (typeof isFullscreenPdf !== 'undefined' && isFullscreenPdf) {
+      renderFullscreenPdfPage();
+    } else {
+      renderVisualPdfPage(currentPdfUrl, currentPageNumber);
+    }
+  }
+}
+
+function cyclePdfSharpness() {
+  const cur = eyeCareState.sharpnessScale || 2.25;
+  let next = 2.5;
+  if (cur >= 2.3) next = 1.5;
+  else if (cur < 1.8) next = 2.0;
+  else next = 2.5;
+  setPdfSharpness(next);
+}
+
+function updateTextContrast(val) {
+  const num = Math.max(100, Math.min(145, parseInt(val, 10) || 115));
+  eyeCareState.contrastBoost = num;
+  const factor = (num / 100).toFixed(2);
+  document.documentElement.style.setProperty('--pdf-contrast-boost', factor);
+  const contrastSlider = document.getElementById('slider-eyecare-contrast');
+  const contrastLabel = document.getElementById('label-eyecare-contrast');
+  if (contrastSlider) contrastSlider.value = num;
+  if (contrastLabel) contrastLabel.textContent = `${num}%`;
+  saveEyeCarePrefs();
+}
+
+function resetEyeCareDefaults() {
+  eyeCareState.pdfFilter = 'none';
+  eyeCareState.amberLevel = 0;
+  eyeCareState.dimLevel = 100;
+  eyeCareState.restGuardianEnabled = false;
+  eyeCareState.sharpnessScale = 2.25;
+  eyeCareState.contrastBoost = 130;
+  if (eyeGuardianIntervalId) {
+    clearInterval(eyeGuardianIntervalId);
+    eyeGuardianIntervalId = null;
+  }
+  eyeGuardianSecondsLeft = 20 * 60;
+  document.documentElement.style.setProperty('--pdf-contrast-boost', '1.30');
+  applyEyeCareSettings();
+  updateEyeGuardianUI();
+  updateSharpnessUI();
+  saveEyeCarePrefs();
+  if (currentPdfDoc) {
+    if (typeof isFullscreenPdf !== 'undefined' && isFullscreenPdf) {
+      renderFullscreenPdfPage();
+    } else {
+      renderPdfPage(currentPageNumber);
+    }
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 20-20-20 Eye-Rest Guardian & Soothing Web Audio Bell
+// ----------------------------------------------------------------------------
+function playSoothingEyeChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [528, 660];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.22);
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.22);
+      gain.gain.exponentialRampToValueAtTime(0.06, ctx.currentTime + idx * 0.22 + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + idx * 0.22 + 1.1);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.22);
+      osc.stop(ctx.currentTime + idx * 0.22 + 1.15);
+    });
+    setTimeout(() => {
+      try { ctx.close(); } catch (_) {}
+    }, 1800);
+  } catch (err) {
+    // Ignore audio context autoplay policies
+  }
+}
+
+function formatMMSS(totalSec) {
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function updateEyeGuardianUI() {
+  const btn = document.getElementById('btn-eyecare-guardian');
+  const badge = document.getElementById('label-eyecare-countdown');
+  if (eyeCareState.restGuardianEnabled) {
+    if (btn) {
+      btn.textContent = '⏸ Pause 20m';
+      btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
+      btn.classList.add('bg-amber-600', 'hover:bg-amber-500');
+    }
+    if (badge) {
+      badge.textContent = `Next break ${formatMMSS(eyeGuardianSecondsLeft)}`;
+      badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/50';
+    }
+  } else {
+    if (btn) {
+      btn.textContent = 'Enable 20m';
+      btn.classList.remove('bg-amber-600', 'hover:bg-amber-500');
+      btn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
+    }
+    if (badge) {
+      badge.textContent = 'Off';
+      badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-zinc-800';
+    }
+  }
+}
+
+function startEyeRestGuardianTimer() {
+  if (eyeGuardianIntervalId) clearInterval(eyeGuardianIntervalId);
+  eyeGuardianSecondsLeft = 20 * 60;
+  updateEyeGuardianUI();
+  eyeGuardianIntervalId = setInterval(() => {
+    if (!eyeCareState.restGuardianEnabled) return;
+    eyeGuardianSecondsLeft -= 1;
+    if (eyeGuardianSecondsLeft <= 0) {
+      eyeGuardianSecondsLeft = 20 * 60;
+      triggerEyeRestBreak();
+    }
+    updateEyeGuardianUI();
+  }, 1000);
+}
+
+function toggleEyeRestGuardian() {
+  eyeCareState.restGuardianEnabled = !eyeCareState.restGuardianEnabled;
+  if (eyeCareState.restGuardianEnabled) {
+    startEyeRestGuardianTimer();
+  } else if (eyeGuardianIntervalId) {
+    clearInterval(eyeGuardianIntervalId);
+    eyeGuardianIntervalId = null;
+  }
+  updateEyeGuardianUI();
+  applyEyeCareSettings();
+  saveEyeCarePrefs();
+}
+
+function triggerEyeRestBreak() {
+  const overlay = document.getElementById('modal-eye-rest-break');
+  const secEl = document.getElementById('eye-rest-seconds');
+  const progEl = document.getElementById('eye-rest-progress');
+  if (!overlay) return;
+
+  playSoothingEyeChime();
+  eyeBreakSecondsLeft = 20;
+  if (secEl) secEl.textContent = '20s';
+  if (progEl) progEl.style.width = '100%';
+  overlay.classList.remove('hidden');
+
+  if (eyeBreakCountdownId) clearInterval(eyeBreakCountdownId);
+  eyeBreakCountdownId = setInterval(() => {
+    eyeBreakSecondsLeft -= 1;
+    if (secEl) secEl.textContent = `${Math.max(0, eyeBreakSecondsLeft)}s`;
+    if (progEl) progEl.style.width = `${Math.max(0, (eyeBreakSecondsLeft / 20) * 100)}%`;
+    if (eyeBreakSecondsLeft <= 0) {
+      playSoothingEyeChime();
+      dismissEyeRestBreak();
+    }
+  }, 1000);
+}
+
+function dismissEyeRestBreak() {
+  if (eyeBreakCountdownId) {
+    clearInterval(eyeBreakCountdownId);
+    eyeBreakCountdownId = null;
+  }
+  const overlay = document.getElementById('modal-eye-rest-break');
+  if (overlay) overlay.classList.add('hidden');
+}
+
+// ----------------------------------------------------------------------------
+// "Suno & Likho" Screen-Free Native Handwriting Dictation (Zero Tokens)
+// ----------------------------------------------------------------------------
+function cleanTextForHandwritingSpeech(rawText) {
+  return (rawText || '')
+    .replace(/```[\s\S]*?```/g, ' Code snippet. ')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, 'Point: ')
+    .replace(/\$\$([\s\S]*?)\$\$/g, ' Formula: $1. ')
+    .replace(/\$([^$]+)\$/g, ' $1 ')
+    .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1')
+    .replace(/[|>~#_]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function splitSpeechChunks(cleanText) {
+  const rawParts = cleanText.split(/(?<=[.!?:;])\s+|\n+/);
+  const chunks = [];
+  rawParts.forEach(part => {
+    const trimmed = part.trim();
+    if (!trimmed) return;
+    if (trimmed.length <= 170) {
+      chunks.push(trimmed);
+    } else {
+      const words = trimmed.split(' ');
+      let buf = '';
+      words.forEach(w => {
+        if ((buf + ' ' + w).trim().length > 160) {
+          if (buf.trim()) chunks.push(buf.trim());
+          buf = w;
+        } else {
+          buf = buf ? `${buf} ${w}` : w;
+        }
+      });
+      if (buf.trim()) chunks.push(buf.trim());
+    }
+  });
+  return chunks;
+}
+
+function getSunoSourceText(source) {
+  if (source === 'ai') {
+    if (typeof currentAiAnswerText === 'string' && currentAiAnswerText.trim()) {
+      return currentAiAnswerText;
+    }
+    const fsAi = document.getElementById('fs-ai-answer-content');
+    const wsAi = document.getElementById('ai-answer-content');
+    return (fsAi?.innerText || wsAi?.innerText || '').trim();
+  }
+  const fsNotes = document.getElementById('fs-notes-editor');
+  const wsNotes = document.getElementById('ws-notes-editor');
+  if (typeof isFullscreenPdf !== 'undefined' && isFullscreenPdf && fsNotes?.value?.trim()) {
+    return fsNotes.value;
+  }
+  return (wsNotes?.value || fsNotes?.value || '').trim();
+}
+
+function updateSunoButtonsUI() {
+  const speedMeta = SUNO_SPEED_PRESETS[sunoSpeedIdx] || SUNO_SPEED_PRESETS[0];
+  const speedBtn = document.getElementById('btn-suno-speed');
+  if (speedBtn) speedBtn.textContent = speedMeta.label;
+
+  const pauseBtn = document.getElementById('btn-suno-pause');
+  if (pauseBtn) pauseBtn.textContent = sunoIsPaused ? '▶ Resume' : '⏸ Pause';
+
+  const dot = document.getElementById('suno-pulse-dot');
+  if (dot) dot.classList.toggle('animate-pulse', sunoIsPlaying && !sunoIsPaused);
+
+  const badge = document.getElementById('suno-source-badge');
+  if (badge) badge.textContent = sunoActiveSource === 'ai' ? 'AI Answer' : 'Notes';
+}
+
+function speakNextSunoChunk() {
+  if (!sunoIsPlaying || sunoIsPaused) return;
+  if (sunoChunkIndex >= sunoChunks.length) {
+    stopSunoLikho();
+    return;
+  }
+  const chunk = sunoChunks[sunoChunkIndex];
+  const preview = document.getElementById('suno-likho-preview');
+  if (preview) {
+    preview.textContent = `[${sunoChunkIndex + 1}/${sunoChunks.length}] ${chunk}`;
+  }
+
+  if (!('speechSynthesis' in window)) {
+    // Graceful fallback if speechSynthesis API unavailable
+    return;
+  }
+
+  const utter = new SpeechSynthesisUtterance(chunk);
+  const speedMeta = SUNO_SPEED_PRESETS[sunoSpeedIdx] || SUNO_SPEED_PRESETS[0];
+  utter.rate = speedMeta.rate;
+  utter.pitch = 1.0;
+
+  const preferredLang = (typeof voiceRecognitionLang !== 'undefined' && voiceRecognitionLang) ? voiceRecognitionLang : 'en-IN';
+  utter.lang = preferredLang;
+  const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+  if (voices.length) {
+    const match = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(preferredLang.toLowerCase().slice(0, 2)));
+    if (match) utter.voice = match;
+  }
+
+  utter.onend = () => {
+    if (!sunoIsPlaying || sunoIsPaused) return;
+    sunoChunkIndex += 1;
+    // Brief natural pen-writing pause between clauses
+    sunoPauseTimerId = setTimeout(speakNextSunoChunk, 380);
+  };
+  utter.onerror = () => {
+    if (!sunoIsPlaying || sunoIsPaused) return;
+    sunoChunkIndex += 1;
+    sunoPauseTimerId = setTimeout(speakNextSunoChunk, 200);
+  };
+
+  window.speechSynthesis.speak(utter);
+}
+
+function toggleSunoLikho(source) {
+  const targetSource = source === 'ai' ? 'ai' : 'notes';
+  if (sunoEmptyMsgTimerId) {
+    clearTimeout(sunoEmptyMsgTimerId);
+    sunoEmptyMsgTimerId = null;
+  }
+
+  if (sunoIsPlaying && sunoActiveSource === targetSource) {
+    stopSunoLikho();
+    return;
+  }
+
+  stopSunoLikho();
+  const raw = getSunoSourceText(targetSource);
+  const clean = cleanTextForHandwritingSpeech(raw);
+  const bar = document.getElementById('suno-likho-bar');
+  const preview = document.getElementById('suno-likho-preview');
+
+  if (!clean) {
+    sunoActiveSource = targetSource;
+    updateSunoButtonsUI();
+    if (bar) bar.classList.remove('hidden');
+    if (preview) {
+      preview.textContent = targetSource === 'ai'
+        ? 'AI Answer khali hai — pahle Snip Solve karo ya text likho.'
+        : 'Answer Pad khali hai — pahle notes likho ya AI se insert karo.';
+    }
+    sunoEmptyMsgTimerId = setTimeout(() => {
+      if (!sunoIsPlaying && bar) bar.classList.add('hidden');
+    }, 2600);
+    return;
+  }
+
+  sunoChunks = splitSpeechChunks(clean);
+  sunoChunkIndex = 0;
+  sunoActiveSource = targetSource;
+  sunoIsPlaying = true;
+  sunoIsPaused = false;
+  if (bar) bar.classList.remove('hidden');
+  updateSunoButtonsUI();
+  speakNextSunoChunk();
+}
+
+function stopSunoLikho() {
+  sunoIsPlaying = false;
+  sunoIsPaused = false;
+  if (sunoPauseTimerId) {
+    clearTimeout(sunoPauseTimerId);
+    sunoPauseTimerId = null;
+  }
+  try {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  } catch (_) {}
+  const bar = document.getElementById('suno-likho-bar');
+  if (bar) bar.classList.add('hidden');
+}
+
+function pauseResumeSuno() {
+  if (!sunoIsPlaying) return;
+  if (sunoIsPaused) {
+    sunoIsPaused = false;
+    updateSunoButtonsUI();
+    try {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    } catch (_) {}
+    speakNextSunoChunk();
+  } else {
+    sunoIsPaused = true;
+    if (sunoPauseTimerId) {
+      clearTimeout(sunoPauseTimerId);
+      sunoPauseTimerId = null;
+    }
+    try {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    } catch (_) {}
+    updateSunoButtonsUI();
+  }
+}
+
+function cycleSunoSpeed() {
+  sunoSpeedIdx = (sunoSpeedIdx + 1) % SUNO_SPEED_PRESETS.length;
+  updateSunoButtonsUI();
+  if (sunoIsPlaying && !sunoIsPaused) {
+    if (sunoPauseTimerId) {
+      clearTimeout(sunoPauseTimerId);
+      sunoPauseTimerId = null;
+    }
+    try {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    } catch (_) {}
+    speakNextSunoChunk();
+  }
+}
+
+// ============================================================================
+// 4K AI PAGE ENHANCER & GEMINI DOCUMENT CLEANER ENGINE
+// ============================================================================
+
+let enhancedPagesCache = {}; // { [pageNum]: { image: 'data:image/...', transcription: '...', resolution: '...' } }
+let showOriginalPages = {};  // { [pageNum]: boolean }
+let lastEnhancedPageNum = null;
+window.enhancedPagesCache = enhancedPagesCache;
+window.showOriginalPages = showOriginalPages;
+
+async function capturePdfPage4K(pageNum) {
+  if (!currentPdfDoc) return null;
+  const page = await currentPdfDoc.getPage(pageNum);
+  const unscaledViewport = page.getViewport({ scale: 1.0 });
+  // Scale to 4K resolution (max dimension ~3200-3840px)
+  const targetMaxDim = 3200;
+  const scale = Math.min(4.5, Math.max(2.2, targetMaxDim / Math.max(unscaledViewport.width, unscaledViewport.height)));
+  const viewport = page.getViewport({ scale: scale });
+
+  const offCanvas = document.createElement('canvas');
+  offCanvas.width = Math.floor(viewport.width);
+  offCanvas.height = Math.floor(viewport.height);
+  const ctx = offCanvas.getContext('2d', { alpha: false });
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, offCanvas.width, offCanvas.height);
+
+  await page.render({
+    canvasContext: ctx,
+    viewport: viewport
+  }).promise;
+
+  return offCanvas.toDataURL('image/jpeg', 0.92);
+}
+
+function updateEnhancedBadges(pageNum, isEnhanced) {
+  const wsBadge = document.getElementById('ws-enhanced-indicator');
+  const fsBadge = document.getElementById('fs-enhanced-indicator');
+  const isShowingOriginal = Boolean(showOriginalPages[pageNum]);
+
+  if (wsBadge) {
+    wsBadge.classList.toggle('hidden', !enhancedPagesCache[pageNum]);
+    const btn = document.getElementById('ws-btn-toggle-enhanced');
+    if (btn) btn.textContent = isShowingOriginal ? 'Show 4K' : 'Original';
+  }
+  if (fsBadge) {
+    fsBadge.classList.toggle('hidden', !enhancedPagesCache[pageNum]);
+    const btn = document.getElementById('fs-btn-toggle-enhanced');
+    if (btn) btn.textContent = isShowingOriginal ? '4K' : 'Orig';
+  }
+}
+
+function toggleOriginalVsEnhanced() {
+  const pageNum = currentPageNumber;
+  if (!enhancedPagesCache[pageNum]) return;
+  showOriginalPages[pageNum] = !showOriginalPages[pageNum];
+
+  if (typeof isFullscreenPdf !== 'undefined' && isFullscreenPdf) {
+    renderFullscreenPdfPage();
+  } else {
+    renderVisualPdfPage(currentPdfUrl, pageNum);
+  }
+}
+
+function openEnhancePageModal() {
+  const modal = document.getElementById('modal-ai-enhance');
+  if (!modal) return;
+
+  const curNum = currentPageNumber;
+  const nextNum = Math.min(totalPages || 55, curNum + 1);
+
+  const curLabels = document.querySelectorAll('.cur-pg-num-disp');
+  curLabels.forEach(el => el.textContent = curNum);
+
+  const nextLabels = document.querySelectorAll('.next-pg-num-disp');
+  nextLabels.forEach(el => el.textContent = nextNum);
+
+  const modalCurPage = document.getElementById('enhance-modal-cur-page');
+  if (modalCurPage) modalCurPage.textContent = curNum;
+
+  const modalTotal = document.getElementById('enhance-modal-total-pages');
+  if (modalTotal) modalTotal.textContent = totalPages || 55;
+
+  const customInput = document.getElementById('input-custom-enhance-page');
+  if (customInput) customInput.value = nextNum;
+
+  // If current page is already enhanced in cache, show it in result card
+  if (enhancedPagesCache[curNum]) {
+    displayEnhancedResult(curNum, enhancedPagesCache[curNum]);
+  } else {
+    const resultCard = document.getElementById('enhance-result-card');
+    if (resultCard) resultCard.classList.add('hidden');
+    const progCard = document.getElementById('enhance-progress-card');
+    if (progCard) progCard.classList.add('hidden');
+  }
+
+  modal.classList.remove('hidden');
+  if (window.lucide) lucide.createIcons();
+}
+
+function closeEnhancePageModal() {
+  const modal = document.getElementById('modal-ai-enhance');
+  if (modal) modal.classList.add('hidden');
+}
+
+function switchEnhanceTab(tab) {
+  const paneVisual = document.getElementById('pane-enhance-visual');
+  const paneText = document.getElementById('pane-enhance-text');
+  const btnVisual = document.getElementById('btn-tab-enhance-visual');
+  const btnText = document.getElementById('btn-tab-enhance-text');
+
+  if (tab === 'visual') {
+    if (paneVisual) paneVisual.classList.remove('hidden');
+    if (paneText) paneText.classList.add('hidden');
+    if (btnVisual) {
+      btnVisual.className = 'px-2.5 py-1 rounded text-xs font-semibold bg-violet-600 text-white transition';
+    }
+    if (btnText) {
+      btnText.className = 'px-2.5 py-1 rounded text-xs font-semibold text-zinc-400 hover:text-white transition';
+    }
+  } else {
+    if (paneVisual) paneVisual.classList.add('hidden');
+    if (paneText) paneText.classList.remove('hidden');
+    if (btnVisual) {
+      btnVisual.className = 'px-2.5 py-1 rounded text-xs font-semibold text-zinc-400 hover:text-white transition';
+    }
+    if (btnText) {
+      btnText.className = 'px-2.5 py-1 rounded text-xs font-semibold bg-violet-600 text-white transition';
+    }
+  }
+}
+
+function displayEnhancedResult(pageNum, data) {
+  lastEnhancedPageNum = pageNum;
+  const resultCard = document.getElementById('enhance-result-card');
+  const progCard = document.getElementById('enhance-progress-card');
+  if (progCard) progCard.classList.add('hidden');
+
+  if (!resultCard) return;
+  resultCard.classList.remove('hidden');
+
+  const pageLabel = document.getElementById('enhance-result-page-num');
+  if (pageLabel) pageLabel.textContent = pageNum;
+
+  const resLabel = document.getElementById('enhance-result-resolution');
+  if (resLabel) resLabel.textContent = data.resolution || '4K Ultra HD';
+
+  const previewImg = document.getElementById('enhance-preview-img');
+  if (previewImg) previewImg.src = data.image;
+
+  const textContainer = document.getElementById('enhance-transcription-content');
+  if (textContainer) {
+    if (window.marked && typeof marked.parse === 'function') {
+      textContainer.innerHTML = marked.parse(data.transcription || 'No transcription available.');
+    } else {
+      textContainer.innerText = data.transcription || 'No transcription available.';
+    }
+    if (window.renderMathInElement && typeof renderMathInElement === 'function') {
+      try {
+        renderMathInElement(textContainer, {
+          delimiters: [
+            { left: '$$', right: '$$', display: true },
+            { left: '$', right: '$', display: false }
+          ]
+        });
+      } catch (_) {}
+    }
+  }
+
+  switchEnhanceTab('visual');
+  if (window.lucide) lucide.createIcons();
+}
+
+async function triggerPageEnhance(targetType) {
+  let targetPageNum = currentPageNumber;
+  if (targetType === 'next') {
+    targetPageNum = Math.min(totalPages || 55, currentPageNumber + 1);
+  } else if (targetType === 'custom') {
+    const val = parseInt(document.getElementById('input-custom-enhance-page').value, 10);
+    targetPageNum = Math.max(1, Math.min(totalPages || 55, isNaN(val) ? currentPageNumber : val));
+  }
+
+  const progCard = document.getElementById('enhance-progress-card');
+  const resultCard = document.getElementById('enhance-result-card');
+  const statusTitle = document.getElementById('enhance-status-title');
+  const statusDesc = document.getElementById('enhance-status-desc');
+  const stepBadge = document.getElementById('enhance-step-badge');
+  const progressBar = document.getElementById('enhance-progress-bar');
+
+  if (resultCard) resultCard.classList.add('hidden');
+  if (progCard) progCard.classList.remove('hidden');
+
+  try {
+    // Step 1: Render 4K offscreen canvas
+    if (statusTitle) statusTitle.textContent = `Enhancing Page ${targetPageNum} in 4K...`;
+    if (statusDesc) statusDesc.textContent = 'Rendering 4K ultra-resolution buffer from PDF.js...';
+    if (stepBadge) stepBadge.textContent = 'Step 1/3';
+    if (progressBar) progressBar.style.width = '35%';
+
+    const b64 = await capturePdfPage4K(targetPageNum);
+    if (!b64) throw new Error('Failed to capture page from PDF document.');
+
+    // Step 2 & 3: Call backend enhance API
+    if (statusDesc) statusDesc.textContent = 'PIL 4K contrast sharpening & Gemini Vision AI verifying text/formulas...';
+    if (stepBadge) stepBadge.textContent = 'Step 2/3';
+    if (progressBar) progressBar.style.width = '75%';
+
+    const resp = await fetch('/api/pdf/enhance-page', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        image_base64: b64,
+        page_number: targetPageNum,
+        subject: document.getElementById('fs-subject-pill')?.textContent || 'Engineering'
+      })
+    });
+
+    if (!resp.ok) {
+      const errJson = await resp.json().catch(() => ({}));
+      throw new Error(errJson.detail || 'Server error while enhancing page.');
+    }
+
+    const data = await resp.json();
+    if (progressBar) progressBar.style.width = '100%';
+
+    // Save into enhanced cache
+    enhancedPagesCache[targetPageNum] = {
+      image: data.enhanced_image_base64,
+      transcription: data.transcription,
+      resolution: data.resolution
+    };
+    showOriginalPages[targetPageNum] = false;
+
+    // Display in modal result card
+    displayEnhancedResult(targetPageNum, enhancedPagesCache[targetPageNum]);
+
+    // If current page was enhanced, apply to viewer immediately
+    if (targetPageNum === currentPageNumber) {
+      if (typeof isFullscreenPdf !== 'undefined' && isFullscreenPdf) {
+        renderFullscreenPdfPage();
+      } else {
+        renderVisualPdfPage(currentPdfUrl, targetPageNum);
+      }
+    } else {
+      // Notify student that upcoming page is ready
+      if (statusDesc) {
+        statusDesc.textContent = `✨ Page ${targetPageNum} 4K ready! Jab aap us page par jaoge, 4K view active milega.`;
+      }
+    }
+
+  } catch (err) {
+    if (progCard) progCard.classList.remove('hidden');
+    if (statusTitle) statusTitle.textContent = 'Enhancement Failed';
+    if (statusDesc) statusDesc.textContent = err.message || 'Error occurred';
+    if (progressBar) progressBar.style.width = '10%';
+  }
+}
+
+function applyEnhancedToCurrentViewer() {
+  if (lastEnhancedPageNum) {
+    if (lastEnhancedPageNum !== currentPageNumber) {
+      jumpToPage(lastEnhancedPageNum);
+    } else {
+      showOriginalPages[lastEnhancedPageNum] = false;
+      if (typeof isFullscreenPdf !== 'undefined' && isFullscreenPdf) {
+        renderFullscreenPdfPage();
+      } else {
+        renderVisualPdfPage(currentPdfUrl, lastEnhancedPageNum);
+      }
+    }
+  }
+  closeEnhancePageModal();
+}
+
+function insertEnhancedTranscriptionToNotes() {
+  const pageNum = lastEnhancedPageNum || currentPageNumber;
+  const data = enhancedPagesCache[pageNum];
+  if (!data || !data.transcription) return;
+
+  const notesEditor = (typeof isFullscreenPdf !== 'undefined' && isFullscreenPdf)
+    ? document.getElementById('fs-notes-editor')
+    : document.getElementById('ws-notes-editor');
+
+  if (notesEditor) {
+    const formatted = `\n\n---\n### 📄 Page ${pageNum} Cleaned Content:\n${data.transcription}\n---\n`;
+    notesEditor.value = (notesEditor.value + formatted).trimStart();
+    debounceAutoSave();
+    const btn = document.getElementById('btn-insert-enhanced');
+    if (btn) {
+      const origText = btn.innerHTML;
+      btn.innerHTML = '<span>✓ Inserted!</span>';
+      setTimeout(() => { btn.innerHTML = origText; }, 2000);
+    }
+  }
+}
+
+function listenEnhancedTranscription() {
+  const pageNum = lastEnhancedPageNum || currentPageNumber;
+  const data = enhancedPagesCache[pageNum];
+  if (!data || !data.transcription) return;
+
+  closeEnhancePageModal();
+  const clean = cleanTextForHandwritingSpeech(data.transcription);
+  sunoChunks = splitSpeechChunks(clean);
+  sunoChunkIndex = 0;
+  sunoActiveSource = 'ai';
+  sunoIsPlaying = true;
+  sunoIsPaused = false;
+  const bar = document.getElementById('suno-likho-bar');
+  if (bar) bar.classList.remove('hidden');
+  updateSunoButtonsUI();
+  speakNextSunoChunk();
+}

@@ -1,0 +1,1914 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StudyBuddy — Engineering Academic OS</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            zinc: {
+              950: '#09090b',
+              900: '#12141a',
+              850: '#181b22',
+              800: '#222631',
+              700: '#2d3342',
+            },
+            indigo: {
+              500: '#6366f1',
+              600: '#4f46e5',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- KaTeX CDN for mathematical formulas -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+
+  <!-- Mozilla PDF.js CDN for 1:1 crisp canvas rendering -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <!-- Marked.js for markdown rendering -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+  <style>
+    body {
+      background-color: #09090b;
+      color: #f4f4f5;
+      font-family: 'Inter', sans-serif;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #09090b;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #27272a;
+      border-radius: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #3f3f46;
+    }
+    @keyframes pulse-radar {
+      0% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.7); }
+      70% { box-shadow: 0 0 0 8px rgba(99, 102, 241, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0); }
+    }
+    .radar-pulse {
+      animation: pulse-radar 2s infinite cubic-bezier(0.4, 0, 0.6, 1);
+    }
+    .glass-card {
+      background: #12141a;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 16px rgba(0, 0, 0, 0.4);
+    }
+    /* High-Definition Smooth Canvas Directives (Retina Vector Rendering, Zero Pixelation) */
+    #pdf-page-canvas, #fs-page-canvas {
+      image-rendering: auto;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      transition: filter 0.2s ease;
+    }
+
+    /* Eye-Care PDF Comfort Filters (Crystal Sharp Vector Text, Zero Pixel Stair-Stepping) */
+    .pdf-filter-none {
+      filter: none;
+    }
+    .pdf-filter-warm {
+      filter: sepia(0.24) contrast(var(--pdf-contrast-boost, 1.08)) brightness(0.98) saturate(0.92);
+    }
+    .pdf-filter-dark {
+      filter: invert(0.94) hue-rotate(180deg) contrast(var(--pdf-contrast-boost, 1.16)) brightness(1.04);
+    }
+    .pdf-filter-green {
+      filter: sepia(0.18) hue-rotate(60deg) contrast(var(--pdf-contrast-boost, 1.10)) brightness(0.97);
+    }
+  </style>
+</head>
+<body class="h-screen flex overflow-hidden bg-zinc-950 text-zinc-100">
+
+  <!-- Mobile Sidebar Backdrop Overlay -->
+  <div id="mobile-sidebar-backdrop" onclick="toggleMobileSidebar(false)" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-35 hidden md:hidden"></div>
+
+  <!-- =========================================================================
+       SIDEBAR NAVIGATION
+       ========================================================================= -->
+  <aside id="main-sidebar" class="fixed md:static inset-y-0 left-0 w-64 bg-[#0d0f12] border-r border-zinc-800 flex flex-col justify-between shrink-0 select-none z-40 transition-transform duration-300 -translate-x-full md:translate-x-0">
+    <div>
+      <!-- Brand Header -->
+      <div class="h-16 flex items-center justify-between px-5 border-b border-zinc-800/80">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400 font-bold">
+            🎓
+          </div>
+          <div>
+            <div class="text-sm font-bold tracking-tight text-white flex items-center gap-1.5">
+              StudyBuddy
+              <span class="text-[10px] bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 px-1.5 py-0.2 rounded font-semibold">AOS</span>
+            </div>
+            <div class="text-[11px] text-zinc-500">Engineering Academic OS</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="p-3 space-y-1">
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold px-3 py-1.5">Workspace</div>
+        
+        <button onclick="switchTab('dashboard')" id="nav-dashboard" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all text-left">
+          <i data-lucide="layout-grid" class="w-4 h-4 text-zinc-400"></i>
+          <span>Dashboard</span>
+        </button>
+
+        <button onclick="switchTab('workspace')" id="nav-workspace" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all text-left">
+          <div class="flex items-center gap-3">
+            <i data-lucide="book-open" class="w-4 h-4 text-zinc-400"></i>
+            <span>Assignment Studio</span>
+          </div>
+          <span id="badge-page-indicator" class="text-[10px] font-mono bg-indigo-500/20 text-indigo-300 px-1.5 py-0.5 rounded border border-indigo-500/30">P14/50</span>
+        </button>
+
+        <button onclick="switchTab('focus')" id="nav-focus" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all text-left">
+          <i data-lucide="headphones" class="w-4 h-4 text-zinc-400"></i>
+          <span>Focus Studio (Pomodoro)</span>
+        </button>
+
+        <button onclick="switchTab('ai-tutor')" id="nav-ai-tutor" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all text-left">
+          <i data-lucide="sparkles" class="w-4 h-4 text-indigo-400"></i>
+          <span>Gemini AI Doubt Solver</span>
+        </button>
+
+        <button onclick="switchTab('radar')" id="nav-radar" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all text-left">
+          <i data-lucide="crosshair" class="w-4 h-4 text-zinc-400"></i>
+          <span>Exam Radar & Calendar</span>
+        </button>
+
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold px-3 pt-4 pb-1.5">AI Generators</div>
+
+        <button onclick="switchTab('assignment-gen')" id="nav-assignment-gen" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all text-left">
+          <i data-lucide="file-text" class="w-4 h-4 text-zinc-400"></i>
+          <span>Assignment Generator</span>
+        </button>
+
+        <button onclick="switchTab('presentation-gen')" id="nav-presentation-gen" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all text-left">
+          <i data-lucide="presentation" class="w-4 h-4 text-zinc-400"></i>
+          <span>Presentation Maker</span>
+        </button>
+
+        <button onclick="switchTab('deadlines')" id="nav-deadlines" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all text-left">
+          <i data-lucide="calendar-check" class="w-4 h-4 text-zinc-400"></i>
+          <span>Deadlines & Tasks</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- Sidebar Footer -->
+    <div class="p-3 border-t border-zinc-800/80 bg-zinc-950/40">
+      <div class="flex items-center justify-between text-xs mb-2">
+        <span class="flex items-center gap-1.5 text-emerald-400 font-medium">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          Gemini 3.5 Connected
+        </span>
+        <button onclick="toggleKeyModal()" class="text-zinc-500 hover:text-zinc-300 text-[11px] underline">Key</button>
+      </div>
+      <div class="text-[11px] text-zinc-500 font-mono">IST Indian Edition • 100% Offline DB</div>
+    </div>
+  </aside>
+
+  <!-- =========================================================================
+       MAIN APPLICATION LAYOUT
+       ========================================================================= -->
+  <div class="flex-1 flex flex-col h-screen overflow-hidden">
+    
+    <!-- Top Telemetry HUD Bar (Fixed, Crisp, Perfectly Aligned) -->
+    <header class="h-16 border-b border-zinc-800 bg-[#0d0f12]/90 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between shrink-0 z-10">
+      <div class="flex items-center gap-2 sm:gap-4">
+        <button onclick="toggleMobileSidebar()" id="btn-mobile-sidebar" class="md:hidden p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition" title="Toggle Navigation Menu">
+          <i data-lucide="menu" class="w-4 h-4"></i>
+        </button>
+        <div class="flex items-center gap-2 bg-indigo-500/10 border border-indigo-500/25 px-2.5 py-1 rounded-full text-indigo-300 text-xs font-mono font-bold tracking-wider">
+          <span class="w-2 h-2 rounded-full bg-indigo-500 radar-pulse"></span>
+          <span>IST EXAM RADAR</span>
+        </div>
+        
+        <div class="hidden md:flex items-center gap-2 text-xs">
+          <span id="hud-subject" class="font-bold text-white uppercase tracking-wide">DBMS (CS301)</span>
+          <span class="text-zinc-500">•</span>
+          <span id="hud-exam-title" class="text-zinc-400">End-Sem University Exam</span>
+          <span class="text-zinc-500">•</span>
+          <span id="hud-exam-date" class="text-zinc-400 font-mono">18 Nov 2026</span>
+        </div>
+      </div>
+
+      <!-- Countdown Pill, Eye Care & Quick Mission Trigger -->
+      <div class="flex items-center gap-2.5">
+        <!-- Eye-Care Comfort Studio Trigger -->
+        <button onclick="toggleEyeCareModal()" id="hud-eyecare-btn" title="Eye-Care Comfort Studio (Anti-Glare PDF, Blue-Light Shield, 20-20-20)" class="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-850 border border-zinc-750 hover:border-amber-500/40 px-2.5 py-1.5 rounded-lg text-xs text-amber-300 transition shadow-sm">
+          <span id="hud-eyecare-icon">👁️</span>
+          <span id="hud-eyecare-label" class="font-mono text-[11px] hidden sm:inline">Eye Care</span>
+        </button>
+
+        <!-- Persistent Ambient Focus Audio Pill -->
+        <div id="hud-audio-pill" onclick="switchTab('focus')" class="cursor-pointer hidden sm:flex items-center gap-2 bg-zinc-900 hover:bg-zinc-850 border border-zinc-750 px-2.5 py-1.5 rounded-lg text-xs transition group" title="Ambient Focus Studio (Click to configure soundscape)">
+          <span id="hud-audio-icon" class="text-sm">🎧</span>
+          <span id="hud-audio-label" class="font-mono text-zinc-400 group-hover:text-zinc-200 text-[11px]">Ambient: Off</span>
+          <button onclick="event.stopPropagation(); toggleMasterAudio()" id="hud-audio-btn" class="text-zinc-400 hover:text-white p-0.5 rounded transition" title="Toggle Soundscape">
+            <i data-lucide="play" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2 bg-zinc-900 border border-zinc-750 px-3 py-1.5 rounded-lg">
+          <span id="hud-days-pill" class="font-mono font-extrabold text-sm text-indigo-400">⏳ 14 DAYS LEFT</span>
+          <span class="text-zinc-600">|</span>
+          <span id="hud-effective-days" class="text-xs text-zinc-400 font-medium">11d focused study (3 offs)</span>
+        </div>
+
+        <button onclick="toggleStrategyModal()" class="flex items-center gap-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg border border-indigo-400/30 transition-all shadow-md">
+          <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+          <span>2-Hr Mission</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Scrollable Content Screen -->
+    <main class="flex-1 overflow-y-auto custom-scroll p-6">
+
+      <!-- ===================================================================
+           TAB 1: DASHBOARD
+           =================================================================== -->
+      <section id="tab-dashboard" class="tab-pane max-w-6xl mx-auto space-y-6">
+        <!-- Hero Title -->
+        <div class="flex items-center justify-between">
+          <div>
+            <h1 class="text-2xl font-extrabold text-white tracking-tight">Engineering Study Cockpit</h1>
+            <p class="text-xs text-zinc-400 mt-1">Autonomous academic operating system with persistent Page 14 memory</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono text-zinc-500 bg-zinc-900 border border-zinc-800 px-3 py-1.5 rounded-md" id="ist-clock">Loading IST...</span>
+          </div>
+        </div>
+
+        <!-- KPI Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div class="glass-card rounded-xl p-4">
+            <div class="text-[11px] font-semibold uppercase text-zinc-500 tracking-wider">Total Deliverables</div>
+            <div id="kpi-total-tasks" class="text-2xl font-mono font-bold text-white mt-1">1</div>
+            <div class="text-[11px] text-zinc-400 mt-1">Assignments, Labs & Exams</div>
+          </div>
+
+          <div class="glass-card rounded-xl p-4">
+            <div class="text-[11px] font-semibold uppercase text-zinc-500 tracking-wider">Completion Rate</div>
+            <div id="kpi-completion-rate" class="text-2xl font-mono font-bold text-emerald-400 mt-1">0%</div>
+            <div class="text-[11px] text-zinc-400 mt-1">Tracked in SQLite</div>
+          </div>
+
+          <div class="glass-card rounded-xl p-4">
+            <div class="text-[11px] font-semibold uppercase text-zinc-500 tracking-wider">Focused Study</div>
+            <div id="kpi-focus-mins" class="text-2xl font-mono font-bold text-amber-400 mt-1">0 mins</div>
+            <div id="kpi-streak" class="text-[11px] text-zinc-400 mt-1">🔥 1 Day Streak</div>
+          </div>
+
+          <div class="glass-card rounded-xl p-4">
+            <div class="text-[11px] font-semibold uppercase text-zinc-500 tracking-wider">AI Studio Engine</div>
+            <div class="text-2xl font-mono font-bold text-indigo-400 mt-1">Gemini 3.5</div>
+            <div class="text-[11px] text-emerald-400 mt-1">● Active & Ready</div>
+          </div>
+        </div>
+
+        <!-- Fast Actions Row -->
+        <div class="flex flex-wrap items-center gap-2.5 pt-2">
+          <span class="text-xs uppercase font-bold tracking-wider text-zinc-500 mr-1">Fast Actions:</span>
+          <button onclick="switchTab('workspace')" class="bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition">
+            📖 Resume Page 14 of Assignment
+          </button>
+          <button onclick="switchTab('focus')" class="bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition">
+            🎧 Start 50m Focus Session
+          </button>
+          <button onclick="switchTab('formula')" class="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition">
+            📐 Formula Lab (KaTeX)
+          </button>
+          <button onclick="switchTab('assignment-gen')" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition">
+            📝 Draft New Assignment
+          </button>
+        </div>
+
+        <!-- Active Assignment Feature Card -->
+        <div class="glass-card rounded-xl p-5 border border-indigo-500/30 bg-gradient-to-r from-indigo-950/20 to-zinc-900">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-indigo-400"></span>
+              <h3 class="text-base font-bold text-white">Active Assignment in Progress</h3>
+            </div>
+            <span class="text-xs font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded">
+              🛡️ Shutdown-Proof: Auto-Resumes on Reboot
+            </span>
+          </div>
+
+          <div class="flex items-center justify-between bg-zinc-950/60 rounded-lg p-3 border border-zinc-800/80 mb-3">
+            <div>
+              <div id="dash-assign-title" class="text-sm font-bold text-white">Database Systems Assignment 2: Normalization & Query Tuning</div>
+              <div id="dash-assign-subject" class="text-xs text-zinc-400">DBMS • 50 Discrete Pages</div>
+            </div>
+            <div class="text-right">
+              <div id="dash-assign-page" class="text-sm font-mono font-bold text-indigo-400">Page 14 of 50 (28%)</div>
+              <div class="text-[11px] text-zinc-500">Last accessed: Today</div>
+            </div>
+          </div>
+
+          <div class="w-full bg-zinc-800 h-2 rounded-full overflow-hidden mb-4">
+            <div id="dash-assign-bar" class="bg-indigo-500 h-full rounded-full transition-all duration-300" style="width: 28%;"></div>
+          </div>
+
+          <button onclick="switchTab('workspace')" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 rounded-lg text-xs transition">
+            Jump Directly to Page 14 Workspace &rarr;
+          </button>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           TAB 2: PERSISTENT ASSIGNMENT WORKSPACE (3-COLUMN ACADEMIC COCKPIT)
+           =================================================================== -->
+      <section id="tab-workspace" class="tab-pane hidden max-w-7xl mx-auto space-y-4">
+        <!-- Top Assignment Header -->
+        <div class="glass-card rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <span id="ws-subject-pill" class="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2.5 py-0.5 rounded font-mono font-bold">PCE</span>
+              <h2 id="ws-title" class="text-lg font-bold text-white tracking-tight">Assignment Title</h2>
+            </div>
+            <div class="text-xs text-zinc-400 mt-1 flex items-center gap-3">
+              <span>Active: <b id="ws-page-indicator" class="text-indigo-400 font-mono">Page 6 of 55</b></span>
+              <span>•</span>
+              <span class="text-emerald-400 flex items-center gap-1">
+                <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+                <span>Auto-saved to SQLite (Safe across reboots)</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- Page Navigation & Zoom Stepper -->
+          <div class="flex items-center gap-2.5">
+            <!-- Take Screenshot Snip Button -->
+            <button onclick="startSnipTool()" title="Snip a question or diagram directly from the PDF" class="flex items-center gap-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold border border-indigo-400/40 shadow-sm transition">
+              <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+              <span>Take Screenshot</span>
+            </button>
+
+            <!-- Wide Split Mode Toggle -->
+            <button onclick="toggleWideMode()" id="btn-toggle-wide" title="Toggle Wide Split (Hide/Show Course Tree)" class="flex items-center gap-1.5 bg-zinc-950 hover:bg-zinc-850 text-zinc-300 hover:text-white px-2.5 py-1 rounded-lg text-xs font-semibold border border-zinc-800 transition">
+              <i data-lucide="columns" class="w-3.5 h-3.5 text-indigo-400"></i>
+              <span id="btn-wide-text">Wide Split</span>
+            </button>
+
+            <!-- Zoom Controls -->
+            <div class="flex items-center bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+              <button onclick="changeZoom(-0.15)" title="Zoom Out" class="px-2 py-1 text-xs text-zinc-400 hover:text-white rounded hover:bg-zinc-800 transition">-</button>
+              <span id="ws-zoom-label" class="text-xs font-mono px-2 text-zinc-300">125%</span>
+              <button onclick="changeZoom(0.15)" title="Zoom In" class="px-2 py-1 text-xs text-zinc-400 hover:text-white rounded hover:bg-zinc-800 transition">+</button>
+              <button onclick="resetZoom()" title="Fit Width" class="px-2 py-1 text-[10px] font-semibold text-zinc-400 hover:text-white rounded hover:bg-zinc-800 border-l border-zinc-800 transition">Fit</button>
+            </div>
+
+            <!-- Page Stepper -->
+            <div class="flex items-center gap-1.5">
+              <button onclick="navigatePage(-1)" id="btn-prev-page" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition">
+                &larr; Prev
+              </button>
+              <div class="flex items-center gap-1 bg-zinc-950 px-2.5 py-1 rounded-lg border border-zinc-800">
+                <span class="text-xs text-zinc-500">Page</span>
+                <input type="number" id="input-jump-page" min="1" max="55" value="6" onchange="jumpToPage(this.value)" class="w-12 bg-transparent text-center font-mono text-xs font-bold text-indigo-400 focus:outline-none">
+                <span id="ws-total-pages-label" class="text-xs text-zinc-500 font-mono">/ 55</span>
+              </div>
+              <button onclick="navigatePage(1)" id="btn-next-page" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition">
+                Next &rarr;
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Main 3-Column Studio -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <!-- Column 1: Course Tree Sidebar (3 of 12 cols, desktop only for clean mobile flow) -->
+          <div id="col-course-tree" class="hidden lg:flex lg:col-span-3 glass-card rounded-xl p-3 flex-col h-[670px] transition-all duration-200">
+            <div class="flex items-center justify-between pb-2.5 border-b border-zinc-800 mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                <i data-lucide="folder-tree" class="w-4 h-4 text-indigo-400"></i>
+                <span>SEM 3 Course Tree</span>
+              </span>
+              <div class="flex items-center gap-1">
+                <button onclick="openCreateFolderModal(1, 'SEM 3')" title="Add New Folder under SEM 3" class="text-zinc-400 hover:text-indigo-400 p-1 rounded hover:bg-zinc-800 transition">
+                  <i data-lucide="folder-plus" class="w-4 h-4"></i>
+                </button>
+                <button onclick="toggleUploadModal()" title="Upload assignment or notes" class="text-zinc-400 hover:text-indigo-400 p-1 rounded hover:bg-zinc-800 transition">
+                  <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Scrollable Nested Tree -->
+            <div id="course-tree-container" class="flex-1 overflow-y-auto custom-scroll text-xs space-y-1 pr-1 font-sans">
+              <div class="text-zinc-500 p-3 text-center">Loading SEM 3 course hierarchy...</div>
+            </div>
+
+            <!-- Upload Bar inside Tree Footer -->
+            <div class="pt-2 border-t border-zinc-800/80 mt-2">
+              <button onclick="toggleUploadModal()" class="w-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 py-1.5 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="upload-cloud" class="w-3.5 h-3.5 text-indigo-400"></i>
+                <span>Upload PDF to Subject</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Column 2: 1:1 Visual PDF Page Canvas (5 of 12 cols, expands in Wide Mode) -->
+          <div id="col-pdf-canvas" class="lg:col-span-5 glass-card rounded-xl p-3 flex flex-col h-[670px] transition-all duration-200">
+            <div class="flex items-center justify-between pb-2 border-b border-zinc-800 mb-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                  <i data-lucide="file-check-2" class="w-4 h-4 text-indigo-400"></i>
+                  <span id="canvas-header-title">1:1 Physical PDF Page</span>
+                </span>
+                <!-- Active 4K Enhanced Badge on Canvas Header -->
+                <div id="ws-enhanced-indicator" class="hidden flex items-center gap-1.5 bg-violet-950/80 border border-violet-500/50 rounded-md px-2 py-0.5 text-[11px] text-violet-200">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                  <span id="ws-enhanced-label">✨ 4K AI Active</span>
+                  <button onclick="toggleOriginalVsEnhanced()" id="ws-btn-toggle-enhanced" class="text-amber-300 hover:text-white underline text-[10px] ml-1 font-mono">Original</button>
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <!-- 4K AI Page Enhancer Button -->
+                <button onclick="openEnhancePageModal()" id="btn-ws-ai-enhance" title="Enhance this page or upcoming page in 4K AI Clarity" class="flex items-center gap-1.5 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white px-2.5 py-1 rounded-md text-xs font-bold border border-violet-400/40 shadow-sm transition">
+                  <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-300"></i>
+                  <span>✨ 4K AI Enhance</span>
+                </button>
+
+                <!-- Quick Eye-Comfort PDF Filter Bar -->
+                <div class="flex items-center bg-zinc-900 border border-zinc-800 rounded-md p-0.5 text-[11px]" title="PDF Eye-Care Paper Filter (Prevents Eye Strain)">
+                  <button onclick="setPdfEyeFilter('none')" id="ws-ef-none" class="px-1.5 py-0.5 rounded bg-zinc-800 text-white transition" title="Original Crisp White">☀️</button>
+                  <button onclick="setPdfEyeFilter('warm')" id="ws-ef-warm" class="px-1.5 py-0.5 rounded text-zinc-400 hover:text-white transition" title="Warm Paper (Anti-Glare)">📜</button>
+                  <button onclick="setPdfEyeFilter('dark')" id="ws-ef-dark" class="px-1.5 py-0.5 rounded text-zinc-400 hover:text-white transition" title="Night Dark Mode PDF">🌙</button>
+                  <button onclick="setPdfEyeFilter('green')" id="ws-ef-green" class="px-1.5 py-0.5 rounded text-zinc-400 hover:text-white transition" title="E-Ink Soft Green">🌿</button>
+                </div>
+
+                <!-- Text Sharpness HD Super-Sampling Cycler -->
+                <button onclick="cyclePdfSharpness()" id="ws-btn-sharpness" title="Toggle Text Sharpness (1.5x / 2.0x / 2.5x Ultra HD Super-Sampling)" class="flex items-center gap-1 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-indigo-500/50 text-indigo-300 text-[11px] font-mono font-semibold px-2 py-1 rounded-md transition shadow-sm">
+                  <span>💎</span>
+                  <span id="ws-label-sharpness">2.25x HD</span>
+                </button>
+
+                <button onclick="openFullscreenPdf()" title="Open Fullscreen PDF (Cinema Mode)" class="flex items-center gap-1 bg-zinc-800 hover:bg-indigo-600 hover:text-white text-zinc-300 px-2.5 py-1 rounded-md text-xs font-semibold border border-zinc-700 hover:border-indigo-500 transition shadow-sm">
+                  <i data-lucide="maximize-2" class="w-3.5 h-3.5 text-indigo-400"></i>
+                  <span>Fullscreen</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Canvas Viewport with Auto-Scroll & Margins (Zero Left Clipping) -->
+            <div id="pdf-canvas-wrapper" class="flex-1 overflow-auto custom-scroll bg-zinc-950/90 rounded-lg p-2 relative border border-zinc-800/80">
+              <div id="pdf-inner-box" class="min-w-full w-max flex flex-col items-start sm:items-center justify-start py-2 px-3">
+                <!-- Physical High-DPI Canvas -->
+                <canvas id="pdf-page-canvas" class="shadow-2xl rounded border border-zinc-800 block m-auto cursor-zoom-in" title="Double click to toggle 160% zoom, Ctrl+Scroll to zoom"></canvas>
+              </div>
+
+              <!-- Text Fallback (for non-PDF sessions) -->
+              <div id="fallback-text-view" class="hidden w-full h-full p-4 text-xs text-zinc-200 leading-relaxed font-sans whitespace-pre-line overflow-y-auto"></div>
+
+              <!-- Loading Spinner Overlay -->
+              <div id="pdf-render-spinner" class="absolute inset-0 bg-zinc-950/80 flex flex-col items-center justify-center gap-2 hidden">
+                <div class="w-6 h-6 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+                <span class="text-xs text-zinc-400 font-mono">Rendering exact PDF page...</span>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t border-zinc-800/80 mt-2 flex items-center justify-between text-[11px] text-zinc-500">
+              <span>Original college letterhead & stamps 100% preserved</span>
+              <span id="canvas-page-info" class="font-mono text-zinc-400">Page 6 / 55</span>
+            </div>
+          </div>
+
+          <!-- Column 3: Student Studio: Live Answer Pad & Gemini AI Doubt Solver -->
+          <div id="col-solution-studio" class="lg:col-span-4 glass-card rounded-xl p-3 flex flex-col h-[670px] transition-all duration-200">
+            <!-- Dual Tab Switcher -->
+            <div class="flex items-center justify-between pb-2 border-b border-zinc-800 mb-2 shrink-0">
+              <div class="flex items-center gap-1 bg-zinc-950 p-0.5 rounded-lg border border-zinc-800">
+                <button onclick="switchStudioSideTab('notes')" id="tab-btn-side-notes" class="px-2.5 py-1 rounded text-xs font-semibold bg-indigo-600 text-white transition flex items-center gap-1.5 shadow-sm">
+                  <i data-lucide="edit-3" class="w-3 h-3"></i>
+                  <span>Answer Pad</span>
+                </button>
+                <button onclick="switchStudioSideTab('ai')" id="tab-btn-side-ai" class="px-2.5 py-1 rounded text-xs font-semibold text-zinc-400 hover:text-white transition flex items-center gap-1.5">
+                  <i data-lucide="sparkles" class="w-3 h-3 text-indigo-400"></i>
+                  <span>AI Doubt Solver</span>
+                </button>
+              </div>
+
+              <!-- Answer Pad Header Tool: Mark Done -->
+              <div id="side-notes-tools" class="flex items-center">
+                <label class="flex items-center gap-1.5 text-xs text-zinc-400 cursor-pointer">
+                  <input type="checkbox" id="ws-is-completed" onchange="autoSaveNotes()" class="rounded bg-zinc-800 border-zinc-700 text-indigo-600 focus:ring-0">
+                  <span>Mark Done ✅</span>
+                </label>
+              </div>
+
+              <!-- AI Solver Header Tool: Snip button -->
+              <div id="side-ai-tools" class="hidden flex items-center gap-1">
+                <button onclick="startSnipTool()" title="Snip new question from PDF" class="px-2 py-0.5 rounded bg-zinc-850 hover:bg-zinc-750 text-indigo-300 text-xs flex items-center gap-1 border border-zinc-700 transition">
+                  <i data-lucide="camera" class="w-3 h-3 text-indigo-400"></i>
+                  <span>New Snip</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- TAB 1 PANE: Student Live Answer Pad -->
+            <div id="pane-side-notes" class="flex-1 flex flex-col overflow-hidden">
+              <!-- Voice Typing, Suno & Likho & Quick Action Bar -->
+              <div class="flex items-center justify-between gap-1.5 pb-2 mb-1 border-b border-zinc-800/60 shrink-0">
+                <div class="flex items-center gap-1.5">
+                  <button onclick="toggleVoiceTyping()" id="btn-ws-voice-typing" title="Start/Stop Voice Dictation (Ctrl+Shift+V)" class="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold bg-zinc-900 hover:bg-indigo-600 text-zinc-300 hover:text-white border border-zinc-750 hover:border-indigo-400 transition-all shadow-sm">
+                    <i data-lucide="mic" id="ws-voice-mic-icon" class="w-3.5 h-3.5 text-indigo-400"></i>
+                    <span id="ws-voice-btn-text">Voice</span>
+                  </button>
+                  <button onclick="toggleVoiceLanguage()" id="btn-ws-voice-lang" title="Toggle Speech Language (Indian English / Hindi)" class="text-[10px] font-mono px-1.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-zinc-200 transition">
+                    <span id="ws-voice-lang-badge">🇮🇳 en-IN</span>
+                  </button>
+                  <button onclick="toggleSunoLikho('notes')" id="btn-ws-suno-likho" title="Suno & Likho: Slowly read notes aloud so your eyes rest on your paper notebook while writing" class="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold bg-zinc-900 hover:bg-amber-600/80 text-amber-300 hover:text-white border border-zinc-750 hover:border-amber-400 transition-all shadow-sm">
+                    <span>🔊</span>
+                    <span id="ws-suno-text">Suno & Likho</span>
+                  </button>
+                </div>
+                <span class="text-[10px] text-zinc-500 font-mono hidden xl:inline">Ctrl+Shift+V</span>
+              </div>
+
+              <!-- Live Streaming Voice Status Bar (Visible while speaking) -->
+              <div id="ws-voice-status-bar" class="hidden flex items-center justify-between bg-indigo-950/70 border border-indigo-500/40 rounded-lg px-2.5 py-1.5 mb-2 text-xs text-indigo-200 shrink-0">
+                <div class="flex items-center gap-2 truncate pr-2">
+                  <span class="w-2 h-2 rounded-full bg-rose-500 shrink-0 animate-ping"></span>
+                  <span class="font-bold text-[10px] text-rose-400 uppercase tracking-wider">Listening:</span>
+                  <span id="ws-voice-interim-text" class="font-mono text-[11px] text-zinc-200 truncate">Speak now (e.g. 'new line', 'comma')...</span>
+                </div>
+                <button onclick="stopVoiceTyping()" class="text-[10px] text-rose-300 hover:text-white px-2 py-0.5 rounded bg-rose-950/80 border border-rose-800 shrink-0 transition">
+                  Stop ✕
+                </button>
+              </div>
+
+              <!-- Notes / Derivation Scratchpad -->
+              <textarea id="ws-notes-editor" oninput="debounceAutoSave()" placeholder="Type your answer, derivations, code, or professor's notes here..." class="flex-1 bg-zinc-950/70 border border-zinc-800 rounded-lg p-3 text-xs text-zinc-100 font-mono focus:border-indigo-500 focus:outline-none resize-none custom-scroll leading-relaxed"></textarea>
+
+              <!-- Save Status & Action -->
+              <div class="flex items-center justify-between pt-2 mt-2 border-t border-zinc-800/80 shrink-0">
+                <span id="ws-save-status" class="text-[11px] text-zinc-500 font-mono">🛡️ Auto-saved to SQLite</span>
+                <button onclick="savePageExplicitly()" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition flex items-center gap-1.5">
+                  <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                  <span>Save Now</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- TAB 2 PANE: Gemini AI Visual Doubt Solver (Hinglish) -->
+            <div id="pane-side-ai" class="flex-1 flex flex-col overflow-hidden hidden">
+              <!-- Screenshot Preview Container -->
+              <div id="ai-screenshot-container" class="relative rounded-lg overflow-hidden border border-zinc-700 bg-zinc-950 p-1.5 mb-2 shrink-0 hidden">
+                <div class="flex items-center justify-between text-[10px] text-zinc-400 font-mono pb-1 border-b border-zinc-800/80 mb-1 px-1">
+                  <span>📸 Captured Question Snip</span>
+                  <button onclick="clearAiScreenshot()" class="text-rose-400 hover:text-rose-300 font-bold">✕ Remove</button>
+                </div>
+                <img id="ai-screenshot-img" src="" alt="Snip Preview" class="max-h-32 object-contain mx-auto rounded border border-zinc-800" />
+              </div>
+
+              <!-- If no screenshot yet: Prompt to snip or paste -->
+              <div id="ai-no-screenshot-banner" class="bg-zinc-950/80 border border-dashed border-zinc-800 rounded-lg p-3 text-center mb-2 shrink-0">
+                <i data-lucide="camera" class="w-5 h-5 text-indigo-400 mx-auto mb-1"></i>
+                <div class="text-xs font-semibold text-zinc-300">No Screenshot Attached Yet</div>
+                <div class="text-[10px] text-zinc-500 mt-0.5">Click "Take Screenshot" above or paste with <kbd class="font-mono bg-zinc-800 px-1 rounded text-zinc-300">Ctrl+V</kbd></div>
+                <button onclick="startSnipTool()" class="mt-2 text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1 rounded font-semibold transition">
+                  ✂️ Snip Question from PDF
+                </button>
+              </div>
+
+              <!-- Quick Question Chips -->
+              <div class="flex flex-wrap gap-1 mb-2 shrink-0">
+                <button onclick="setAiPrompt('Is question ko aasan Hinglish me step-by-step solve karke explain karo.')" class="text-[10px] bg-zinc-900 hover:bg-zinc-800 text-indigo-300 hover:text-white px-2 py-0.5 rounded border border-zinc-800 transition">💡 Explain in Hinglish</button>
+                <button onclick="setAiPrompt('Is problem ka exact mathematical step-by-step solution aur formula derivations batao.')" class="text-[10px] bg-zinc-900 hover:bg-zinc-800 text-emerald-300 hover:text-white px-2 py-0.5 rounded border border-zinc-800 transition">🔢 Step-by-Step</button>
+                <button onclick="setAiPrompt('Exam me 7 marks ke liye iska answer kaise likhna hai? Point-to-point scoring tips do.')" class="text-[10px] bg-zinc-900 hover:bg-zinc-800 text-amber-300 hover:text-white px-2 py-0.5 rounded border border-zinc-800 transition">🎯 GTU Exam Tips</button>
+              </div>
+
+              <!-- User Doubt / Instructions Input -->
+              <div class="shrink-0 mb-2">
+                <textarea id="ai-user-prompt" placeholder="Write any specific doubt or instructions here (e.g. explain in simple words, solve part b)..." class="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500 h-16 resize-none custom-scroll"></textarea>
+                <button onclick="sendScreenshotToGemini()" id="btn-ask-gemini" class="w-full mt-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-bold text-xs py-2 px-3 rounded-lg flex items-center justify-center gap-2 shadow-md transition">
+                  <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                  <span>Ask Gemini AI (Hinglish)</span>
+                </button>
+              </div>
+
+              <!-- Gemini Hinglish Solution Box -->
+              <div id="ai-answer-box" class="flex-1 flex flex-col border border-zinc-800 rounded-lg bg-zinc-950/60 p-2.5 overflow-hidden hidden">
+                <div class="flex items-center justify-between pb-1.5 border-b border-zinc-800 mb-1.5 shrink-0">
+                  <span class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                    <i data-lucide="bot" class="w-3.5 h-3.5"></i>
+                    <span>Gemini Hinglish Explanation</span>
+                  </span>
+                  <div class="flex items-center gap-1">
+                    <button onclick="toggleSunoLikho('ai')" id="btn-ai-suno-likho" title="Suno & Likho: Slowly read answer aloud for effortless eye-free handwriting" class="text-[10px] text-amber-300 hover:text-white px-2 py-0.5 rounded bg-amber-950/60 hover:bg-amber-600 border border-amber-500/40 transition">🔊 Suno & Likho</button>
+                    <button onclick="copyAiAnswer()" class="text-[10px] text-zinc-300 hover:text-white px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 transition">📋 Copy</button>
+                    <button onclick="insertAiAnswerToNotes()" class="text-[10px] text-indigo-300 hover:text-white px-2 py-0.5 rounded bg-indigo-600/30 hover:bg-indigo-600 border border-indigo-500/40 transition">➕ Insert</button>
+                  </div>
+                </div>
+                <div id="ai-answer-content" class="flex-1 overflow-y-auto custom-scroll text-xs text-zinc-200 leading-relaxed font-sans pr-1 select-text"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Ingestion Modal (Hidden by Default) -->
+        <div id="modal-upload-tree" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+          <div class="glass-card rounded-2xl max-w-lg w-full p-6 border border-zinc-700 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+              <div class="flex items-center gap-2">
+                <i data-lucide="file-up" class="w-5 h-5 text-indigo-400"></i>
+                <h3 class="text-base font-bold text-white">Upload Assignment to SEM 3 Course Tree</h3>
+              </div>
+              <button onclick="toggleUploadModal()" class="text-zinc-400 hover:text-white p-1">✕</button>
+            </div>
+
+            <div class="space-y-3 text-xs">
+              <div>
+                <label class="block text-zinc-400 font-semibold mb-1">Target Subject (6 Subjects)</label>
+                <select id="upload-subject-select" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
+                  <option value="P&S">P&S — Probability & Statistics</option>
+                  <option value="DS">DS — Data Structures</option>
+                  <option value="DF">DF — Digital Fundamentals</option>
+                  <option value="DBMS">DBMS — Database Management Systems</option>
+                  <option value="PCE" selected>PCE — Professional Communication & Ethics</option>
+                  <option value="IC">IC — Indian Constitution</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-zinc-400 font-semibold mb-1">Category</label>
+                <select id="upload-category-select" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
+                  <option value="Solutions">Assignments &rarr; Solutions</option>
+                  <option value="Papers">Assignments &rarr; Papers (Question Papers)</option>
+                  <option value="Notes">Study Material &rarr; Lecture Notes</option>
+                  <option value="PYQs">Study Material &rarr; Question Bank & PYQs</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-zinc-400 font-semibold mb-1">Assignment / Document Title</label>
+                <input type="text" id="upload-doc-title" placeholder="e.g. PCE Paper Solutions (GTU + Mid)" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
+              </div>
+
+              <div>
+                <label class="block text-zinc-400 font-semibold mb-1">Select PDF File</label>
+                <input type="file" id="upload-doc-file" accept=".pdf" class="w-full text-xs text-zinc-400 file:mr-2 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500">
+              </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
+              <button onclick="toggleUploadModal()" class="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300">Cancel</button>
+              <button onclick="submitTreePdfUpload()" id="btn-submit-upload" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">Upload & Render 1:1 Canvas</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Modal: Add Subfolder -->
+        <div id="modal-create-folder" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+          <div class="glass-card rounded-2xl max-w-md w-full p-5 border border-zinc-700 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+              <div class="flex items-center gap-2">
+                <i data-lucide="folder-plus" class="w-5 h-5 text-indigo-400"></i>
+                <h3 class="text-sm font-bold text-white">Create New Subfolder</h3>
+              </div>
+              <button onclick="closeCreateFolderModal()" class="text-zinc-400 hover:text-white p-1">✕</button>
+            </div>
+            <div class="space-y-3 text-xs">
+              <div>
+                <span class="text-zinc-500">Under Parent: </span>
+                <span id="create-folder-parent-title" class="text-indigo-400 font-semibold">PCE</span>
+                <input type="hidden" id="create-folder-parent-id" value="">
+              </div>
+              <div>
+                <label class="block text-zinc-400 font-semibold mb-1">Folder Name</label>
+                <input type="text" id="create-folder-title" placeholder="e.g. Lab Manuals, PYQ Solutions, Chapter 1" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
+              </div>
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
+              <button onclick="closeCreateFolderModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Cancel</button>
+              <button onclick="submitCreateFolder()" id="btn-submit-folder" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">Create Folder</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Modal: Rename Item -->
+        <div id="modal-rename-node" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+          <div class="glass-card rounded-2xl max-w-md w-full p-5 border border-zinc-700 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+              <div class="flex items-center gap-2">
+                <i data-lucide="edit" class="w-5 h-5 text-indigo-400"></i>
+                <h3 class="text-sm font-bold text-white">Rename Folder / Document</h3>
+              </div>
+              <button onclick="closeRenameModal()" class="text-zinc-400 hover:text-white p-1">✕</button>
+            </div>
+            <div class="space-y-3 text-xs">
+              <input type="hidden" id="rename-node-id" value="">
+              <div>
+                <label class="block text-zinc-400 font-semibold mb-1">New Title</label>
+                <input type="text" id="rename-node-title" placeholder="Enter new name" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
+              </div>
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
+              <button onclick="closeRenameModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Cancel</button>
+              <button onclick="submitRenameNode()" id="btn-submit-rename" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">Save Name</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           TAB 3: AMBIENT FOCUS STUDIO
+           =================================================================== -->
+      <section id="tab-focus" class="tab-pane hidden max-w-5xl mx-auto space-y-6">
+        <!-- Studio Header -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-zinc-800">
+          <div>
+            <h2 class="text-2xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
+              <i data-lucide="headphones" class="w-6 h-6 text-indigo-400"></i>
+              <span>Ambient Focus Studio</span>
+            </h2>
+            <p class="text-xs text-zinc-400 mt-1">
+              Binaural alpha waves, offline brown noise, monsoon rain, and synchronized deep work intervals
+            </p>
+          </div>
+
+          <!-- Master Quick Action Badge & Mute -->
+          <div class="flex items-center gap-2.5">
+            <div id="mixer-live-badge" class="hidden items-center gap-2 bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 rounded-lg text-emerald-400 text-xs font-mono">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+              <span id="mixer-live-text">Soundscape Active</span>
+            </div>
+            <button onclick="applyAudioPreset('mute')" class="px-3 py-1.5 bg-zinc-850 hover:bg-zinc-750 text-zinc-300 text-xs font-semibold rounded-lg border border-zinc-700 transition flex items-center gap-1.5 shadow-sm">
+              <i data-lucide="volume-x" class="w-3.5 h-3.5 text-zinc-400"></i>
+              <span>Mute All</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Top Grid: Pomodoro Cockpit (7 cols) + Quick Mood Presets (5 cols) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          
+          <!-- Pomodoro Deep Work Card (7 cols) -->
+          <div class="lg:col-span-7 glass-card rounded-2xl p-6 border border-zinc-800 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-4">
+                <span class="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                  <i data-lucide="clock" class="w-3.5 h-3.5 text-indigo-400"></i>
+                  <span>Deep Work Interval</span>
+                </span>
+                <span id="pomodoro-session-count" class="text-[11px] font-mono text-zinc-400 bg-zinc-900 px-2.5 py-0.5 rounded-full border border-zinc-800">Session #1</span>
+              </div>
+
+              <!-- Interval Mode Switcher -->
+              <div class="flex flex-wrap gap-2 mb-6">
+                <button onclick="setTimerMode(25)" id="timer-btn-25" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-zinc-850 text-zinc-400 hover:text-white transition">25m Drill</button>
+                <button onclick="setTimerMode(50)" id="timer-btn-50" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition shadow-sm">50m Deep Work</button>
+                <button onclick="setTimerMode(90)" id="timer-btn-90" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-zinc-850 text-zinc-400 hover:text-white transition">90m Exam Sim</button>
+              </div>
+
+              <!-- Large Digital Timer Display with Progress Ring Bar -->
+              <div class="text-center py-2">
+                <div id="timer-display" class="font-mono text-6xl md:text-7xl font-black text-white tracking-tight drop-shadow-md">
+                  50:00
+                </div>
+                <div class="w-56 h-1.5 bg-zinc-800 rounded-full mx-auto mt-4 overflow-hidden">
+                  <div id="timer-progress-bar" class="h-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-all duration-300" style="width: 100%"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Controls & Auto-Ambient Checkbox -->
+            <div class="pt-6 mt-4 border-t border-zinc-800/80 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <label class="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer select-none">
+                <input type="checkbox" id="check-auto-ambient" checked class="rounded bg-zinc-800 border-zinc-700 text-indigo-600 focus:ring-0">
+                <span>Auto-play soundscape on start</span>
+              </label>
+              
+              <div class="flex items-center gap-2 w-full sm:w-auto justify-end">
+                <button onclick="toggleTimer()" id="timer-toggle-btn" class="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs uppercase tracking-wider transition shadow-lg flex items-center justify-center gap-2">
+                  <i data-lucide="play" class="w-4 h-4"></i>
+                  <span>Start Focus</span>
+                </button>
+                <button onclick="resetTimer()" title="Reset Timer" class="px-3.5 py-2.5 rounded-xl bg-zinc-850 hover:bg-zinc-750 text-zinc-300 text-xs font-semibold transition border border-zinc-800">
+                  <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                </button>
+                <button onclick="logFocusMins()" title="Log Completed Minutes to Stats" class="px-3.5 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-semibold transition border border-emerald-500/30 flex items-center gap-1.5">
+                  <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                  <span>Log (+Mins)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Soundscape Mood Presets Card (5 cols) -->
+          <div class="lg:col-span-5 glass-card rounded-2xl p-6 border border-zinc-800 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-4">
+                <span class="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                  <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
+                  <span>Instant Soundscape Presets</span>
+                </span>
+                <span class="text-[10px] text-zinc-500 font-mono">1-Click Flow</span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <!-- Preset 1: Monsoon -->
+                <button onclick="applyAudioPreset('monsoon')" id="preset-btn-monsoon" class="preset-card p-3 rounded-xl bg-zinc-900/90 hover:bg-zinc-850 border border-zinc-800 text-left transition flex items-center gap-3 group">
+                  <div class="w-10 h-10 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center text-xl shrink-0 group-hover:scale-105 transition">🌧️</div>
+                  <div>
+                    <div class="text-xs font-bold text-zinc-200">Monsoon Study</div>
+                    <div class="text-[10px] text-zinc-500">Heavy rain + thunder</div>
+                  </div>
+                </button>
+
+                <!-- Preset 2: Library -->
+                <button onclick="applyAudioPreset('library')" id="preset-btn-library" class="preset-card p-3 rounded-xl bg-zinc-900/90 hover:bg-zinc-850 border border-zinc-800 text-left transition flex items-center gap-3 group">
+                  <div class="w-10 h-10 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center text-xl shrink-0 group-hover:scale-105 transition">☕</div>
+                  <div>
+                    <div class="text-xs font-bold text-zinc-200">Campus Library</div>
+                    <div class="text-[10px] text-zinc-500">Café + soft rain</div>
+                  </div>
+                </button>
+
+                <!-- Preset 3: Lo-Fi -->
+                <button onclick="applyAudioPreset('lofi')" id="preset-btn-lofi" class="preset-card p-3 rounded-xl bg-zinc-900/90 hover:bg-zinc-850 border border-zinc-800 text-left transition flex items-center gap-3 group">
+                  <div class="w-10 h-10 rounded-lg bg-pink-500/10 text-pink-400 flex items-center justify-center text-xl shrink-0 group-hover:scale-105 transition">📻</div>
+                  <div>
+                    <div class="text-xs font-bold text-zinc-200">Lo-Fi Chillhop</div>
+                    <div class="text-[10px] text-zinc-500">24/7 relaxing beats</div>
+                  </div>
+                </button>
+
+                <!-- Preset 4: Alpha -->
+                <button onclick="applyAudioPreset('alpha')" id="preset-btn-alpha" class="preset-card p-3 rounded-xl bg-zinc-900/90 hover:bg-zinc-850 border border-zinc-800 text-left transition flex items-center gap-3 group">
+                  <div class="w-10 h-10 rounded-lg bg-purple-500/10 text-purple-400 flex items-center justify-center text-xl shrink-0 group-hover:scale-105 transition">🧠</div>
+                  <div>
+                    <div class="text-xs font-bold text-zinc-200">Alpha Deep Flow</div>
+                    <div class="text-[10px] text-zinc-500">Brown noise + 10Hz</div>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Zen Tibetan Bell Chime Demo -->
+            <div class="pt-4 mt-4 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400">
+              <button onclick="playZenChime()" class="text-[11px] text-indigo-400 hover:text-indigo-300 font-medium flex items-center gap-1.5 transition">
+                <i data-lucide="bell" class="w-3.5 h-3.5"></i>
+                <span>Test Tibetan Zen Bell</span>
+              </button>
+              <span class="text-[10px] font-mono text-zinc-500">Web Audio API • 100% Offline</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Multi-Channel Sound Mixer Studio (Bottom Card) -->
+        <div class="glass-card rounded-2xl p-6 border border-zinc-800 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-800">
+            <div>
+              <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <i data-lucide="sliders" class="w-4 h-4 text-indigo-400"></i>
+                <span>Multi-Channel Soundscape Mixer</span>
+              </h3>
+              <p class="text-xs text-zinc-400 mt-0.5">Mix individual sound layers to craft your personal distraction-free study bubble</p>
+            </div>
+
+            <!-- Master Volume Control -->
+            <div class="flex items-center gap-2.5 bg-zinc-950 px-3 py-1.5 rounded-xl border border-zinc-800">
+              <i data-lucide="volume-2" class="w-3.5 h-3.5 text-zinc-400"></i>
+              <span class="text-xs text-zinc-400 font-semibold">Master</span>
+              <input type="range" id="mixer-master-vol" min="0" max="100" value="80" oninput="setMasterVolume(this.value)" class="w-24 h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+              <span id="label-master-vol" class="text-xs font-mono text-indigo-400 w-8 text-right font-bold">80%</span>
+            </div>
+          </div>
+
+          <!-- 6 Interactive Mixer Channels Grid -->
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-1">
+            
+            <!-- Channel 1: Monsoon Rain -->
+            <div id="channel-card-rain" class="bg-zinc-950/80 p-4 rounded-xl border border-zinc-800 transition hover:border-zinc-700 flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="text-xl">🌧️</span>
+                  <div>
+                    <div class="text-xs font-bold text-zinc-200">Monsoon Rain</div>
+                    <div class="text-[10px] text-zinc-500">Heavy soothing downpour</div>
+                  </div>
+                </div>
+                <button onclick="toggleAudioChannel('rain')" id="btn-channel-rain" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition border border-zinc-800">
+                  Off
+                </button>
+              </div>
+              <div class="flex items-center gap-2 mt-2">
+                <i data-lucide="volume-1" class="w-3 h-3 text-zinc-500"></i>
+                <input type="range" id="slider-rain" min="0" max="100" value="0" oninput="setChannelVolume('rain', this.value)" class="flex-1 h-1.5 bg-zinc-850 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+                <span id="vol-rain-label" class="text-[11px] font-mono text-zinc-400 w-7 text-right">0%</span>
+              </div>
+            </div>
+
+            <!-- Channel 2: Distant Thunder -->
+            <div id="channel-card-thunder" class="bg-zinc-950/80 p-4 rounded-xl border border-zinc-800 transition hover:border-zinc-700 flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="text-xl">⚡</span>
+                  <div>
+                    <div class="text-xs font-bold text-zinc-200">Distant Thunder</div>
+                    <div class="text-[10px] text-zinc-500">Low frequency storm rumbles</div>
+                  </div>
+                </div>
+                <button onclick="toggleAudioChannel('thunder')" id="btn-channel-thunder" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition border border-zinc-800">
+                  Off
+                </button>
+              </div>
+              <div class="flex items-center gap-2 mt-2">
+                <i data-lucide="volume-1" class="w-3 h-3 text-zinc-500"></i>
+                <input type="range" id="slider-thunder" min="0" max="100" value="0" oninput="setChannelVolume('thunder', this.value)" class="flex-1 h-1.5 bg-zinc-850 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+                <span id="vol-thunder-label" class="text-[11px] font-mono text-zinc-400 w-7 text-right">0%</span>
+              </div>
+            </div>
+
+            <!-- Channel 3: Campus Library & Cafe -->
+            <div id="channel-card-library" class="bg-zinc-950/80 p-4 rounded-xl border border-zinc-800 transition hover:border-zinc-700 flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="text-xl">☕</span>
+                  <div>
+                    <div class="text-xs font-bold text-zinc-200">Campus Library</div>
+                    <div class="text-[10px] text-zinc-500">Gentle study hall atmosphere</div>
+                  </div>
+                </div>
+                <button onclick="toggleAudioChannel('library')" id="btn-channel-library" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition border border-zinc-800">
+                  Off
+                </button>
+              </div>
+              <div class="flex items-center gap-2 mt-2">
+                <i data-lucide="volume-1" class="w-3 h-3 text-zinc-500"></i>
+                <input type="range" id="slider-library" min="0" max="100" value="0" oninput="setChannelVolume('library', this.value)" class="flex-1 h-1.5 bg-zinc-850 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+                <span id="vol-library-label" class="text-[11px] font-mono text-zinc-400 w-7 text-right">0%</span>
+              </div>
+            </div>
+
+            <!-- Channel 4: Deep Brown Noise (Web Audio Offline) -->
+            <div id="channel-card-brown" class="bg-zinc-950/80 p-4 rounded-xl border border-zinc-800 transition hover:border-zinc-700 flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="text-xl">🌊</span>
+                  <div>
+                    <div class="text-xs font-bold text-zinc-200">Oceanic Brown Noise</div>
+                    <div class="text-[10px] text-purple-400 font-mono">100% Offline • Speech Masking</div>
+                  </div>
+                </div>
+                <button onclick="toggleAudioChannel('brown')" id="btn-channel-brown" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition border border-zinc-800">
+                  Off
+                </button>
+              </div>
+              <div class="flex items-center gap-2 mt-2">
+                <i data-lucide="volume-1" class="w-3 h-3 text-zinc-500"></i>
+                <input type="range" id="slider-brown" min="0" max="100" value="0" oninput="setChannelVolume('brown', this.value)" class="flex-1 h-1.5 bg-zinc-850 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+                <span id="vol-brown-label" class="text-[11px] font-mono text-zinc-400 w-7 text-right">0%</span>
+              </div>
+            </div>
+
+            <!-- Channel 5: Binaural Alpha Beats (Web Audio Offline) -->
+            <div id="channel-card-binaural" class="bg-zinc-950/80 p-4 rounded-xl border border-zinc-800 transition hover:border-zinc-700 flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="text-xl">🧠</span>
+                  <div>
+                    <div class="text-xs font-bold text-zinc-200">Binaural Alpha Waves</div>
+                    <div class="text-[10px] text-purple-400 font-mono">10Hz Carrier • Deep Focus</div>
+                  </div>
+                </div>
+                <button onclick="toggleAudioChannel('binaural')" id="btn-channel-binaural" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition border border-zinc-800">
+                  Off
+                </button>
+              </div>
+              <div class="flex items-center gap-2 mt-2">
+                <i data-lucide="volume-1" class="w-3 h-3 text-zinc-500"></i>
+                <input type="range" id="slider-binaural" min="0" max="100" value="0" oninput="setChannelVolume('binaural', this.value)" class="flex-1 h-1.5 bg-zinc-850 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+                <span id="vol-binaural-label" class="text-[11px] font-mono text-zinc-400 w-7 text-right">0%</span>
+              </div>
+            </div>
+
+            <!-- Channel 6: 24/7 Lo-Fi Chill Beats Stream -->
+            <div id="channel-card-lofi" class="bg-zinc-950/80 p-4 rounded-xl border border-zinc-800 transition hover:border-zinc-700 flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="text-xl">📻</span>
+                  <div>
+                    <div class="text-xs font-bold text-zinc-200">24/7 Lo-Fi Chillhop</div>
+                    <div class="text-[10px] text-pink-400">Continuous study stream</div>
+                  </div>
+                </div>
+                <button onclick="toggleAudioChannel('lofi')" id="btn-channel-lofi" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition border border-zinc-800">
+                  Off
+                </button>
+              </div>
+              <div class="flex items-center gap-2 mt-2">
+                <i data-lucide="volume-1" class="w-3 h-3 text-zinc-500"></i>
+                <input type="range" id="slider-lofi" min="0" max="100" value="0" oninput="setChannelVolume('lofi', this.value)" class="flex-1 h-1.5 bg-zinc-850 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+                <span id="vol-lofi-label" class="text-[11px] font-mono text-zinc-400 w-7 text-right">0%</span>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           TAB 4: GEMINI AI VISION DOUBT SOLVER (HINGLISH)
+           =================================================================== -->
+      <section id="tab-ai-tutor" class="tab-pane hidden max-w-5xl mx-auto space-y-6">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-2xl font-extrabold text-white tracking-tight flex items-center gap-2">
+              <i data-lucide="sparkles" class="w-6 h-6 text-indigo-400"></i>
+              <span>Gemini AI Vision Doubt Solver (Hinglish)</span>
+            </h2>
+            <p class="text-xs text-zinc-400 mt-1">Send any question paper screenshot, formula or diagram — Gemini will solve & explain it step-by-step in clear, easy Hinglish.</p>
+          </div>
+          <button onclick="switchTab('workspace')" class="bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
+            <i data-lucide="book-open" class="w-3.5 h-3.5"></i>
+            <span>Open PDF Studio</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-5">
+          <!-- Left: Screenshot & Prompt Input (5 cols) -->
+          <div class="md:col-span-5 glass-card rounded-xl p-4 flex flex-col space-y-3">
+            <div class="text-xs font-bold uppercase text-zinc-400 flex items-center justify-between">
+              <span>1. Question Screenshot</span>
+              <span class="text-[10px] text-zinc-500 font-mono">PNG / JPEG</span>
+            </div>
+
+            <!-- Drag & Drop or Paste Dropzone -->
+            <div id="ai-main-dropzone" class="border-2 border-dashed border-zinc-800 hover:border-indigo-500/60 rounded-xl p-4 text-center cursor-pointer transition bg-zinc-950/60 flex flex-col items-center justify-center min-h-[140px] relative">
+              <div id="ai-main-empty-view">
+                <i data-lucide="camera" class="w-8 h-8 text-indigo-400 mx-auto mb-2 opacity-80"></i>
+                <div class="text-xs font-bold text-zinc-200">Paste with Ctrl+V or Click to Upload</div>
+                <div class="text-[10px] text-zinc-500 mt-1">Or snip directly from your PDF in Assignment Studio</div>
+                <input type="file" id="ai-file-input" accept="image/*" class="absolute inset-0 opacity-0 cursor-pointer" onchange="handleAiFileSelect(event)">
+              </div>
+              <div id="ai-main-img-view" class="hidden w-full relative">
+                <img id="ai-main-preview-img" src="" class="max-h-48 mx-auto rounded-lg border border-zinc-800 object-contain shadow-lg">
+                <button onclick="clearAiMainScreenshot(event)" class="absolute top-1 right-1 bg-black/75 hover:bg-rose-600 text-white rounded-full p-1 text-xs">✕</button>
+              </div>
+            </div>
+
+            <!-- Subject Selection -->
+            <div>
+              <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Target Subject</label>
+              <select id="ai-main-subject" class="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                <option value="PCE">PCE — Professional Communication & Ethics</option>
+                <option value="DBMS">DBMS — Database Management Systems</option>
+                <option value="DS">DS — Data Structures</option>
+                <option value="DF">DF — Digital Fundamentals</option>
+                <option value="P&S">P&S — Probability & Statistics</option>
+                <option value="IC">IC — Indian Constitution</option>
+              </select>
+            </div>
+
+            <!-- Quick Chips -->
+            <div class="flex flex-wrap gap-1">
+              <button onclick="setAiMainPrompt('Is question ko aasan Hinglish me step-by-step solve karke explain karo.')" class="text-[10px] bg-zinc-900 hover:bg-zinc-800 text-indigo-300 px-2 py-0.5 rounded border border-zinc-800 transition">💡 Explain in Hinglish</button>
+              <button onclick="setAiMainPrompt('Is numerical problem ka exact step-by-step solution aur formulas batao.')" class="text-[10px] bg-zinc-900 hover:bg-zinc-800 text-emerald-300 px-2 py-0.5 rounded border border-zinc-800 transition">🔢 Step-by-Step</button>
+              <button onclick="setAiMainPrompt('Exam me 7 marks ke liye iska answer point-to-point kaise likhna hai?')" class="text-[10px] bg-zinc-900 hover:bg-zinc-800 text-amber-300 px-2 py-0.5 rounded border border-zinc-800 transition">🎯 Exam Tips</button>
+            </div>
+
+            <!-- User Doubt Textarea -->
+            <div>
+              <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Your Question / Instructions (Optional)</label>
+              <textarea id="ai-main-prompt" placeholder="Type what you want Gemini to explain about this screenshot..." class="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500 h-20 resize-none custom-scroll"></textarea>
+            </div>
+
+            <button onclick="sendMainScreenshotToGemini()" id="btn-main-ask-gemini" class="w-full bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-bold text-xs py-2.5 rounded-lg flex items-center justify-center gap-2 shadow-md transition">
+              <i data-lucide="sparkles" class="w-4 h-4"></i>
+              <span>⚡ Ask Gemini AI (Hinglish)</span>
+            </button>
+          </div>
+
+          <!-- Right: Detailed Hinglish Solution Output (7 cols) -->
+          <div class="md:col-span-7 glass-card rounded-xl p-5 flex flex-col min-h-[480px]">
+            <div class="flex items-center justify-between pb-3 border-b border-zinc-800 mb-3">
+              <span class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                <i data-lucide="bot" class="w-4 h-4"></i>
+                <span>Gemini Engineering Solution (Hinglish)</span>
+              </span>
+              <button onclick="copyMainAiAnswer()" class="text-xs text-zinc-400 hover:text-white px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 transition">
+                📋 Copy Solution
+              </button>
+            </div>
+
+            <div id="ai-main-empty-state" class="flex-1 flex flex-col items-center justify-center text-center p-6 text-zinc-500">
+              <div class="w-12 h-12 rounded-full bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center mb-3 text-indigo-400">
+                <i data-lucide="scan-line" class="w-6 h-6"></i>
+              </div>
+              <div class="text-sm font-semibold text-zinc-300">Ready to Analyze Any Engineering Doubt</div>
+              <div class="text-xs text-zinc-500 max-w-sm mt-1">Paste a screenshot of questions, math formulas, circuit diagrams, or code. Gemini will explain everything in friendly Hinglish.</div>
+            </div>
+
+            <div id="ai-main-answer-content" class="flex-1 overflow-y-auto custom-scroll text-xs text-zinc-200 leading-relaxed font-sans pr-2 select-text hidden"></div>
+          </div>
+        </div>
+      </section>
+      </section>
+
+      <!-- ===================================================================
+           TAB 5: EXAM RADAR & CALENDAR
+           =================================================================== -->
+      <section id="tab-radar" class="tab-pane hidden max-w-4xl mx-auto space-y-6">
+        <div>
+          <h2 class="text-2xl font-extrabold text-white tracking-tight">🎯 Target Exam Radar & Indian Calendar</h2>
+          <p class="text-xs text-zinc-400 mt-1">Configure your target semester examination according to Indian Standard Time (IST)</p>
+        </div>
+
+        <div class="glass-card rounded-xl p-5 space-y-4">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="text-xs font-semibold text-zinc-300">Subject Name</label>
+              <input type="text" id="target-subject" placeholder="e.g. Database Management Systems (DBMS)" class="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-zinc-300">Exam Name</label>
+              <input type="text" id="target-exam-title" placeholder="e.g. End-Semester Final University Exam" class="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-zinc-300">Exam Date (IST)</label>
+              <input type="date" id="target-exam-date" class="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-zinc-300">Exam Timing</label>
+              <input type="text" id="target-exam-time" value="10:00 AM - 01:00 PM" class="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+            </div>
+          </div>
+
+          <div>
+            <label class="text-xs font-semibold text-zinc-300">Syllabus Focus Topics (Optional)</label>
+            <textarea id="target-syllabus" rows="3" placeholder="e.g. Normalization 1NF to BCNF, Relational Algebra, SQL Joins, Concurrency Control 2PL" class="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-indigo-500"></textarea>
+          </div>
+
+          <button onclick="saveTargetExam()" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-lg transition">
+            Save Target Exam (Updates Live HUD)
+          </button>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           TAB 6: ASSIGNMENT GENERATOR
+           =================================================================== -->
+      <section id="tab-assignment-gen" class="tab-pane hidden max-w-4xl mx-auto space-y-6">
+        <div>
+          <h2 class="text-2xl font-extrabold text-white tracking-tight">📝 Assignment Generator</h2>
+          <p class="text-xs text-zinc-400 mt-1">Generate complete structured academic assignment drafts with Gemini 3.5</p>
+        </div>
+
+        <div class="glass-card rounded-xl p-5 space-y-4">
+          <div>
+            <label class="text-xs font-semibold text-zinc-300">Assignment Topic / Question</label>
+            <textarea id="gen-assign-topic" rows="4" placeholder="e.g. Explain Virtual Memory, Paging, Segmentation, and Thrashing in Modern Operating Systems..." class="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-lg p-3 text-xs text-white focus:outline-none focus:border-indigo-500"></textarea>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="text-xs font-semibold text-zinc-300">Tone</label>
+              <select id="gen-assign-tone" class="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-xs text-white">
+                <option>Formal Academic</option>
+                <option>Technical Report</option>
+                <option>Semi-Formal</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-zinc-300">Word Count</label>
+              <select id="gen-assign-words" class="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-xs text-white">
+                <option>500 words</option>
+                <option selected>1000 words</option>
+                <option>1500 words</option>
+                <option>2000+ words</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-zinc-300">Language</label>
+              <select id="gen-assign-lang" class="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-xs text-white">
+                <option>English</option>
+                <option>Hinglish</option>
+                <option>Hindi</option>
+              </select>
+            </div>
+          </div>
+
+          <button onclick="generateAssignmentDraft()" id="btn-gen-assign" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-lg transition">
+            🚀 Generate Complete Assignment Draft
+          </button>
+        </div>
+
+        <div id="gen-assign-output-box" class="glass-card rounded-xl p-5 hidden">
+          <div class="flex items-center justify-between pb-3 border-b border-zinc-800 mb-3">
+            <span class="text-xs font-bold uppercase text-emerald-400">Generated Academic Draft</span>
+            <button onclick="copyGeneratedDraft()" class="text-xs text-zinc-400 hover:text-white underline">Copy Text</button>
+          </div>
+          <div id="gen-assign-output-text" class="text-xs text-zinc-200 whitespace-pre-line leading-relaxed font-sans max-h-96 overflow-y-auto custom-scroll pr-2"></div>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           TAB 7: PRESENTATION MAKER
+           =================================================================== -->
+      <section id="tab-presentation-gen" class="tab-pane hidden max-w-4xl mx-auto space-y-6">
+        <div>
+          <h2 class="text-2xl font-extrabold text-white tracking-tight">📊 Presentation Maker (.pptx)</h2>
+          <p class="text-xs text-zinc-400 mt-1">Convert engineering topics into ready-to-present PowerPoint slide decks with speaker notes</p>
+        </div>
+
+        <div class="glass-card rounded-xl p-5 space-y-4">
+          <div>
+            <label class="text-xs font-semibold text-zinc-300">Presentation Topic</label>
+            <input type="text" id="ppt-topic" placeholder="e.g. Distributed Database Architecture & Two-Phase Commit Protocol" class="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+          </div>
+
+          <div>
+            <label class="text-xs font-semibold text-zinc-300">Number of Slides</label>
+            <input type="number" id="ppt-num-slides" min="3" max="15" value="6" class="w-24 mt-1 bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-xs text-white">
+          </div>
+
+          <button onclick="generatePresentationDeck()" id="btn-gen-ppt" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-lg transition">
+            📊 Generate & Download .pptx File
+          </button>
+        </div>
+
+        <div id="ppt-download-box" class="glass-card rounded-xl p-5 hidden text-center">
+          <div class="text-sm font-bold text-emerald-400 mb-2">✅ Presentation Created Successfully!</div>
+          <a id="ppt-download-link" href="#" class="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs px-4 py-2 rounded-lg transition">
+            📥 Download PowerPoint (.pptx)
+          </a>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           TAB 8: DEADLINES & TASKS
+           =================================================================== -->
+      <section id="tab-deadlines" class="tab-pane hidden max-w-5xl mx-auto space-y-6">
+        <div>
+          <h2 class="text-2xl font-extrabold text-white tracking-tight">📅 Deadlines & Task Tracker</h2>
+          <p class="text-xs text-zinc-400 mt-1">Keep track of college submission dates, lab journals, and mid-terms</p>
+        </div>
+
+        <div class="glass-card rounded-xl p-4">
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <input type="text" id="task-title" placeholder="Deliverable Title" class="bg-zinc-950 border border-zinc-800 rounded-lg p-2 text-xs text-white">
+            <input type="text" id="task-subject" placeholder="Subject (e.g. OS)" class="bg-zinc-950 border border-zinc-800 rounded-lg p-2 text-xs text-white">
+            <input type="date" id="task-due-date" class="bg-zinc-950 border border-zinc-800 rounded-lg p-2 text-xs text-white">
+            <button onclick="addNewTask()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-lg py-2 transition">
+              ➕ Add Deliverable
+            </button>
+          </div>
+        </div>
+
+        <div id="tasks-list-container" class="space-y-2">
+          <!-- Dynamic Task Cards -->
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- =========================================================================
+       MODALS: AI TACTICAL MISSION & API KEY
+       ========================================================================= -->
+  <!-- Strategy Modal -->
+  <div id="modal-strategy" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="glass-card max-w-2xl w-full rounded-2xl p-6 border border-zinc-700 max-h-[80vh] flex flex-col">
+      <div class="flex items-center justify-between pb-3 border-b border-zinc-800 mb-3">
+        <h3 class="text-base font-bold text-white flex items-center gap-2">
+          <i data-lucide="zap" class="w-4 h-4 text-indigo-400"></i>
+          <span>Gemini AI Tactical Study Plan (2-Hour Mission)</span>
+        </h3>
+        <button onclick="toggleStrategyModal()" class="text-zinc-400 hover:text-white">&times;</button>
+      </div>
+      <div id="strategy-content" class="flex-1 overflow-y-auto custom-scroll text-xs text-zinc-300 whitespace-pre-line leading-relaxed font-sans pr-2">
+        Loading tactical mission...
+      </div>
+    </div>
+  </div>
+
+  <!-- API Key Modal -->
+  <div id="modal-key" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="glass-card max-w-md w-full rounded-2xl p-6 border border-zinc-700">
+      <div class="flex items-center justify-between pb-3 border-b border-zinc-800 mb-3">
+        <h3 class="text-base font-bold text-white">Gemini API Configuration</h3>
+        <button onclick="toggleKeyModal()" class="text-zinc-400 hover:text-white">&times;</button>
+      </div>
+      <p class="text-xs text-zinc-400 mb-3">Your key is saved permanently in <code>.env</code> on disk.</p>
+      <input type="password" id="modal-api-key-input" placeholder="Paste Gemini API Key..." class="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-xs text-white mb-4 focus:outline-none focus:border-indigo-500">
+      <button onclick="saveApiKeyModal()" class="w-full py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-lg transition">
+        Save Key to Disk (.env)
+      </button>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       FULLSCREEN PDF CINEMA WORKSPACE WITH SPLIT WRITING PAD
+       ========================================================================= -->
+  <div id="modal-fullscreen-pdf" class="fixed inset-0 bg-[#09090b] z-50 hidden flex flex-col select-none">
+    <!-- Top Fullscreen HUD Header -->
+    <header class="h-14 border-b border-zinc-800 bg-zinc-950/95 backdrop-blur-md px-3 sm:px-4 flex items-center justify-between shrink-0 gap-2 overflow-x-auto no-scrollbar">
+      <div class="flex items-center gap-1.5 shrink-0">
+        <span id="fs-subject-pill" class="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-1.5 py-0.5 rounded font-mono font-bold">PCE</span>
+        <h3 id="fs-title" class="text-xs font-bold text-white truncate max-w-[80px] sm:max-w-[130px] md:max-w-xs">Assignment Title</h3>
+      </div>
+
+      <!-- Center Navigation & Zoom Controls -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <!-- Zoom Stepper -->
+        <div class="flex items-center bg-zinc-900 border border-zinc-800 rounded-lg p-0.5">
+          <button onclick="changeFullscreenZoom(-0.15)" title="Zoom Out" class="px-1.5 py-1 text-xs text-zinc-400 hover:text-white rounded hover:bg-zinc-800 transition">-</button>
+          <span id="fs-zoom-label" class="text-xs font-mono px-1 text-zinc-300 min-w-[34px] text-center">100%</span>
+          <button onclick="changeFullscreenZoom(0.15)" title="Zoom In" class="px-1.5 py-1 text-xs text-zinc-400 hover:text-white rounded hover:bg-zinc-800 transition">+</button>
+          <button onclick="resetFullscreenZoom()" title="Fit Width (Large Page)" class="px-1.5 py-1 text-[11px] font-semibold text-zinc-400 hover:text-white rounded hover:bg-zinc-800 border-l border-zinc-800 transition">Fit</button>
+          <button onclick="fitFullscreenPage()" title="Fit Entire Page in Window" class="px-1.5 py-1 text-[11px] font-semibold text-zinc-400 hover:text-white rounded hover:bg-zinc-800 border-l border-zinc-800 transition hidden md:inline-block">Page</button>
+        </div>
+
+        <!-- Page Stepper -->
+        <div class="flex items-center gap-1">
+          <button onclick="navigatePage(-1)" class="px-1.5 py-1 rounded-lg bg-zinc-850 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition">
+            &larr; Prev
+          </button>
+          <div class="flex items-center gap-0.5 bg-zinc-900 px-1.5 py-1 rounded-lg border border-zinc-800">
+            <input type="number" id="fs-jump-page" min="1" max="55" value="15" onchange="jumpToPage(this.value)" class="w-7 bg-transparent text-center font-mono text-xs font-bold text-indigo-400 focus:outline-none">
+            <span id="fs-total-pages-label" class="text-xs text-zinc-500 font-mono">/ 55</span>
+          </div>
+          <button onclick="navigatePage(1)" class="px-1.5 py-1 rounded-lg bg-zinc-850 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition">
+            Next &rarr;
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Action Toolbar: Eye Care, Audio, Take Screenshot, Toggle Notes & Exit -->
+      <div class="flex items-center gap-1 shrink-0">
+        <button onclick="cyclePdfEyeFilter()" id="fs-eyecare-cycle-btn" title="Switch PDF Eye Filter (Original / Warm / Dark / E-Ink)" class="flex items-center gap-0.5 bg-zinc-850 hover:bg-zinc-750 text-amber-300 text-xs font-semibold px-1.5 py-1.5 rounded-lg border border-zinc-700 transition">
+          <span id="fs-eyecare-icon">☀️</span>
+          <span id="fs-eyecare-label" class="text-[11px] font-mono hidden xl:inline">Orig</span>
+        </button>
+
+        <button onclick="toggleEyeCareModal()" id="fs-eyecare-settings-btn" title="Eye-Care Comfort Studio (Warm Shield, Dimmer, 20-20-20 Break)" class="flex items-center justify-center bg-zinc-850 hover:bg-zinc-750 text-sky-300 text-xs font-semibold px-1.5 py-1.5 rounded-lg border border-zinc-700 transition">
+          <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+        </button>
+
+        <button onclick="cyclePdfSharpness()" id="fs-btn-sharpness" title="Toggle Text Sharpness (1.5x / 2.0x / 2.5x Ultra HD)" class="flex items-center gap-0.5 bg-zinc-850 hover:bg-zinc-750 text-indigo-300 text-xs font-semibold px-1.5 py-1.5 rounded-lg border border-zinc-700 transition font-mono">
+          <span>💎</span>
+          <span id="fs-label-sharpness" class="text-[11px] hidden xl:inline">2.25x</span>
+        </button>
+
+        <!-- 4K AI Page Enhancer Fullscreen Button -->
+        <button onclick="openEnhancePageModal()" id="fs-btn-ai-enhance" title="Enhance current or upcoming page in 4K AI Clarity" class="flex items-center gap-1 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white px-2 py-1.5 rounded-lg text-xs font-bold border border-violet-400/40 shadow-sm transition">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-300"></i>
+          <span class="hidden lg:inline text-[11px]">4K AI</span>
+        </button>
+
+        <div id="fs-enhanced-indicator" class="hidden flex items-center gap-0.5 bg-violet-950/70 border border-violet-500/50 rounded-lg px-1.5 py-1 text-[11px] text-violet-200">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span class="hidden lg:inline text-[10px]">4K</span>
+          <button onclick="toggleOriginalVsEnhanced()" id="fs-btn-toggle-enhanced" class="text-amber-300 hover:text-white underline text-[10px] ml-0.5">Orig</button>
+        </div>
+
+        <button onclick="toggleMasterAudio()" id="fs-audio-btn" title="Toggle Ambient Focus Sound" class="flex items-center gap-0.5 bg-zinc-850 hover:bg-zinc-750 text-zinc-200 text-xs font-semibold px-1.5 py-1.5 rounded-lg border border-zinc-700 transition">
+          <span id="fs-audio-icon">🎧</span>
+          <span id="fs-audio-label" class="text-[11px] font-mono hidden xl:inline">Audio Off</span>
+        </button>
+
+        <button onclick="startSnipTool()" title="Snip a question or diagram directly from the PDF" class="flex items-center gap-1 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white px-2 py-1.5 rounded-lg text-xs font-bold border border-indigo-400/40 shadow-sm transition">
+          <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Snip</span>
+        </button>
+
+        <button onclick="toggleFullscreenNotes()" id="btn-fs-toggle-notes" title="Toggle Side Notes & AI Doubt Solver" class="flex items-center gap-1 bg-zinc-850 hover:bg-zinc-750 text-zinc-200 text-xs font-semibold px-2 py-1.5 rounded-lg border border-zinc-700 transition">
+          <i data-lucide="edit-3" class="w-3.5 h-3.5 text-emerald-400"></i>
+          <span id="fs-notes-btn-text" class="hidden md:inline">✏️ Notes</span>
+        </button>
+
+        <button onclick="exitFullscreenPdf()" title="Exit Fullscreen (Esc)" class="flex items-center gap-1 bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold px-2 py-1.5 rounded-lg border border-zinc-750 transition shadow-sm">
+          <i data-lucide="minimize-2" class="w-3.5 h-3.5"></i>
+          <span>Exit</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Body: PDF Viewport + Slide-out Live Answer Pad -->
+    <div class="flex-1 flex overflow-hidden relative">
+      <!-- Fullscreen PDF Canvas Scroll Area -->
+      <div id="fs-canvas-wrapper" class="flex-1 overflow-auto custom-scroll bg-zinc-950 p-4 relative">
+        <div id="fs-inner-box" class="min-w-full w-max flex flex-col items-start sm:items-center justify-start py-2 px-3">
+          <canvas id="fs-page-canvas" class="shadow-2xl rounded border border-zinc-800 block m-auto cursor-zoom-in" title="Double click to toggle 160% zoom, Ctrl+Scroll to zoom"></canvas>
+        </div>
+
+        <!-- Spinner -->
+        <div id="fs-render-spinner" class="absolute inset-0 bg-zinc-950/80 flex flex-col items-center justify-center gap-2 hidden">
+          <div class="w-7 h-7 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+          <span class="text-xs text-zinc-400 font-mono">Rendering high-res physical PDF page...</span>
+        </div>
+      </div>
+
+      <!-- Floating Edge Toggle Tab (visible when side notes panel is collapsed) -->
+      <button id="btn-fs-edge-toggle" 
+              onclick="toggleFullscreenNotes()" 
+              title="Open Notes & AI Doubt Solver (Click to open side panel)" 
+              class="absolute right-0 top-1/2 -translate-y-1/2 z-30 group flex items-center bg-zinc-900/95 hover:bg-indigo-600 text-zinc-300 hover:text-white border-y border-l border-indigo-500/40 hover:border-indigo-400 rounded-l-xl shadow-2xl py-3 px-2 transition-all duration-200 cursor-pointer backdrop-blur-md">
+        <div class="flex flex-col items-center gap-2 select-none">
+          <i data-lucide="chevron-left" class="w-4 h-4 text-indigo-400 group-hover:text-white group-hover:-translate-x-0.5 transition-transform"></i>
+          <span style="writing-mode: vertical-rl; transform: rotate(180deg);" class="text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5 py-1">
+            ✏️ Notes & AI
+          </span>
+        </div>
+      </button>
+
+      <!-- Live Answer Pad & Gemini AI Doubt Solver (Fullscreen Sidebar) -->
+      <div id="fs-notes-panel" class="w-80 border-l border-zinc-800 bg-[#0d0f12] p-3 flex flex-col shrink-0 transition-all duration-200 hidden">
+        <!-- Dual Tab Switcher -->
+        <div class="flex items-center justify-between pb-2 border-b border-zinc-800 mb-2 shrink-0">
+          <div class="flex items-center gap-1 bg-zinc-950 p-0.5 rounded-lg border border-zinc-800">
+            <button onclick="switchFsSideTab('notes')" id="tab-btn-fs-notes" class="px-2.5 py-1 rounded text-xs font-semibold bg-indigo-600 text-white transition flex items-center gap-1.5 shadow-sm">
+              <i data-lucide="edit-3" class="w-3 h-3"></i>
+              <span>Answer Pad</span>
+            </button>
+            <button onclick="switchFsSideTab('ai')" id="tab-btn-fs-ai" class="px-2.5 py-1 rounded text-xs font-semibold text-zinc-400 hover:text-white transition flex items-center gap-1.5">
+              <i data-lucide="sparkles" class="w-3 h-3 text-indigo-400"></i>
+              <span>AI Doubt</span>
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span id="fs-save-status" class="text-[10px] text-zinc-500 font-mono">🛡️ synced</span>
+            <button onclick="toggleFullscreenNotes()" title="Collapse Panel (Expand PDF View)" class="p-1 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 transition">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- FULLSCREEN TAB 1: Answer Pad -->
+        <div id="pane-fs-notes" class="flex-1 flex flex-col overflow-hidden">
+          <!-- Fullscreen Voice Typing & Quick Action Bar -->
+          <div class="flex items-center justify-between gap-1.5 pb-2 mb-1 border-b border-zinc-800/60 shrink-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button onclick="toggleVoiceTyping()" id="btn-fs-voice-typing" title="Start/Stop Voice Dictation (Ctrl+Shift+V)" class="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-zinc-900 hover:bg-indigo-600 text-zinc-300 hover:text-white border border-zinc-750 hover:border-indigo-400 transition-all shadow-sm">
+                <i data-lucide="mic" id="fs-voice-mic-icon" class="w-3.5 h-3.5 text-indigo-400"></i>
+                <span id="fs-voice-btn-text">Voice Typing</span>
+              </button>
+              <button onclick="toggleVoiceLanguage()" id="btn-fs-voice-lang" title="Toggle Speech Language (Indian English / Hindi)" class="text-[10px] font-mono px-2 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-zinc-200 transition">
+                <span id="fs-voice-lang-badge">🇮🇳 en-IN</span>
+              </button>
+              <button onclick="toggleSunoLikho('notes')" id="btn-fs-suno-likho" title="Suno &amp; Likho: Listen at slow handwriting pace without looking at screen" class="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-emerald-950/60 hover:bg-emerald-700 text-emerald-300 hover:text-white border border-emerald-700/60 transition-all">
+                <span>🔊 Suno &amp; Likho</span>
+              </button>
+            </div>
+            <span class="text-[10px] text-zinc-500 font-mono hidden sm:inline">Ctrl+Shift+V</span>
+          </div>
+
+          <!-- Fullscreen Live Streaming Voice Status Bar -->
+          <div id="fs-voice-status-bar" class="hidden flex items-center justify-between bg-indigo-950/70 border border-indigo-500/40 rounded-lg px-2.5 py-1.5 mb-2 text-xs text-indigo-200 shrink-0">
+            <div class="flex items-center gap-2 truncate pr-2">
+              <span class="w-2 h-2 rounded-full bg-rose-500 shrink-0 animate-ping"></span>
+              <span class="font-bold text-[10px] text-rose-400 uppercase tracking-wider">Listening:</span>
+              <span id="fs-voice-interim-text" class="font-mono text-[11px] text-zinc-200 truncate">Speak now (e.g. 'new line', 'comma')...</span>
+            </div>
+            <button onclick="stopVoiceTyping()" class="text-[10px] text-rose-300 hover:text-white px-2 py-0.5 rounded bg-rose-950/80 border border-rose-800 shrink-0 transition">
+              Stop ✕
+            </button>
+          </div>
+
+          <textarea id="fs-notes-editor" oninput="syncFsNotesToMain()" placeholder="Type your answer, derivations, code, or professor's notes here..." class="flex-1 bg-zinc-950/70 border border-zinc-800 rounded-lg p-3 text-xs text-zinc-100 font-mono focus:border-indigo-500 focus:outline-none resize-none custom-scroll leading-relaxed"></textarea>
+
+          <div class="pt-2.5 mt-2 border-t border-zinc-800 flex items-center justify-between text-xs shrink-0">
+            <label class="flex items-center gap-1.5 text-zinc-400 cursor-pointer">
+              <input type="checkbox" id="fs-is-completed" onchange="syncFsCompletedToMain()" class="rounded bg-zinc-800 border-zinc-700 text-indigo-600 focus:ring-0">
+              <span>Mark Done ✅</span>
+            </label>
+            <button onclick="savePageExplicitly()" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition flex items-center gap-1">
+              <i data-lucide="save" class="w-3.5 h-3.5"></i>
+              <span>Save Now</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- FULLSCREEN TAB 2: Gemini AI Visual Doubt Solver -->
+        <div id="pane-fs-ai" class="flex-1 flex flex-col overflow-hidden hidden">
+          <!-- Screenshot Preview -->
+          <div id="fs-ai-screenshot-container" class="relative rounded-lg overflow-hidden border border-zinc-700 bg-zinc-950 p-1.5 mb-2 shrink-0 hidden">
+            <div class="flex items-center justify-between text-[10px] text-zinc-400 font-mono pb-1 border-b border-zinc-800/80 mb-1 px-1">
+              <span>📸 Snip Preview</span>
+              <button onclick="clearAiScreenshot()" class="text-rose-400 hover:text-rose-300 font-bold">✕ Remove</button>
+            </div>
+            <img id="fs-ai-screenshot-img" src="" alt="Snip Preview" class="max-h-32 object-contain mx-auto rounded border border-zinc-800" />
+          </div>
+
+          <!-- If no screenshot yet: Prompt banner -->
+          <div id="fs-ai-no-screenshot-banner" class="bg-zinc-950/80 border border-dashed border-zinc-800 rounded-lg p-3 text-center mb-2 shrink-0">
+            <i data-lucide="camera" class="w-5 h-5 text-indigo-400 mx-auto mb-1"></i>
+            <div class="text-xs font-semibold text-zinc-300">No Screenshot Attached</div>
+            <div class="text-[10px] text-zinc-500 mt-0.5">Click "Take Screenshot" above or paste with <kbd class="font-mono bg-zinc-800 px-1 rounded text-zinc-300">Ctrl+V</kbd></div>
+            <button onclick="startSnipTool()" class="mt-2 text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1 rounded font-semibold transition">
+              ✂️ Snip Question
+            </button>
+          </div>
+
+          <!-- Quick Question Chips -->
+          <div class="flex flex-wrap gap-1 mb-2 shrink-0">
+            <button onclick="setAiPrompt('Is question ko aasan Hinglish me step-by-step solve karke explain karo.')" class="text-[10px] bg-zinc-900 hover:bg-zinc-800 text-indigo-300 hover:text-white px-2 py-0.5 rounded border border-zinc-800 transition">💡 Hinglish Explanation</button>
+            <button onclick="setAiPrompt('Is problem ka exact numerical / mathematical step-by-step solution nikalo.')" class="text-[10px] bg-zinc-900 hover:bg-zinc-800 text-emerald-300 hover:text-white px-2 py-0.5 rounded border border-zinc-800 transition">🔢 Step-by-Step</button>
+            <button onclick="setAiPrompt('Exam me 7 marks ke liye iska answer kaise likhna hai? Scoring points batao.')" class="text-[10px] bg-zinc-900 hover:bg-zinc-800 text-amber-300 hover:text-white px-2 py-0.5 rounded border border-zinc-800 transition">🎯 Exam Tips</button>
+          </div>
+
+          <!-- User Doubt Input -->
+          <div class="shrink-0 mb-2">
+            <textarea id="fs-ai-user-prompt" placeholder="Write any specific doubt or instructions here..." class="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500 h-16 resize-none custom-scroll"></textarea>
+            <button onclick="sendScreenshotToGemini()" id="btn-fs-ask-gemini" class="w-full mt-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-bold text-xs py-2 px-3 rounded-lg flex items-center justify-center gap-2 shadow-md transition">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+              <span>Ask Gemini AI (Hinglish)</span>
+            </button>
+          </div>
+
+          <!-- Gemini Hinglish Solution Box -->
+          <div id="fs-ai-answer-box" class="flex-1 flex flex-col border border-zinc-800 rounded-lg bg-zinc-950/60 p-2.5 overflow-hidden hidden">
+            <div class="flex items-center justify-between pb-1.5 border-b border-zinc-800 mb-1.5 shrink-0">
+              <span class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                <i data-lucide="bot" class="w-3.5 h-3.5"></i>
+                <span>Gemini Hinglish Explanation</span>
+              </span>
+              <div class="flex items-center gap-1">
+                <button onclick="toggleSunoLikho('ai')" id="btn-fs-ai-suno-likho" title="Suno &amp; Likho: Listen slowly to write in notebook" class="text-[10px] text-emerald-300 hover:text-white px-2 py-0.5 rounded bg-emerald-900/50 hover:bg-emerald-700 border border-emerald-700/50 transition">🔊 Suno</button>
+                <button onclick="copyAiAnswer()" class="text-[10px] text-zinc-300 hover:text-white px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 transition">📋 Copy</button>
+                <button onclick="insertAiAnswerToNotes()" class="text-[10px] text-indigo-300 hover:text-white px-2 py-0.5 rounded bg-indigo-600/30 hover:bg-indigo-600 border border-indigo-500/40 transition">➕ Insert</button>
+              </div>
+            </div>
+            <div id="fs-ai-answer-content" class="flex-1 overflow-y-auto custom-scroll text-xs text-zinc-200 leading-relaxed font-sans pr-1 select-text"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       EYE-CARE COMFORT ENGINE: GLOBAL OVERLAYS, STUDIO MODAL, 20-20-20 & SUNO BAR
+       ======================================================================== -->
+  <!-- Global Screen Brightness Dimmer Overlay (non-blocking) -->
+  <div id="eye-shield-dimmer" class="fixed inset-0 z-[199] pointer-events-none bg-black transition-opacity duration-200" style="opacity: 0;"></div>
+  <!-- Global Warm Amber Blue-Light Shield Overlay (multiply protects white PDF glare) -->
+  <div id="eye-shield-amber" class="fixed inset-0 z-[200] pointer-events-none transition-opacity duration-200" style="background-color: rgb(255, 168, 58); opacity: 0; mix-blend-mode: multiply;"></div>
+
+  <!-- Eye-Care Comfort Studio Modal -->
+  <div id="modal-eyecare" class="fixed inset-0 z-[80] hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target === this) toggleEyeCareModal(false)">
+    <div class="w-full max-w-xl max-h-[90vh] overflow-y-auto custom-scroll bg-zinc-900 border border-zinc-750 rounded-2xl shadow-2xl p-5 space-y-5">
+      <!-- Header -->
+      <div class="flex items-center justify-between border-b border-zinc-800 pb-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300">
+            <i data-lucide="eye" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <span>Eye-Care Comfort Studio</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Zero Eye Strain</span>
+            </h3>
+            <p class="text-[11px] text-zinc-400">Anti-glare PDF filters, blue-light amber shield, 20-20-20 rest timer &amp; screen-free dictation</p>
+          </div>
+        </div>
+        <button onclick="toggleEyeCareModal(false)" class="p-1.5 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- 1. PDF Anti-Glare Filter Presets -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <label class="text-xs font-bold uppercase tracking-wider text-zinc-300">1. PDF Canvas Paper Filter</label>
+          <span class="text-[10px] text-emerald-400 font-mono">Vision Snip OCR stays 100% accurate</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <button onclick="setPdfEyeFilter('none')" id="mc-ef-none" class="flex flex-col items-start gap-1 p-2.5 rounded-xl border border-zinc-800 bg-zinc-950/70 hover:border-amber-500/50 transition text-left">
+            <span class="text-base">☀️</span>
+            <span class="text-xs font-semibold text-white">Original</span>
+            <span class="text-[10px] text-zinc-400">Crisp daylight</span>
+          </button>
+          <button onclick="setPdfEyeFilter('warm')" id="mc-ef-warm" class="flex flex-col items-start gap-1 p-2.5 rounded-xl border border-zinc-800 bg-zinc-950/70 hover:border-amber-500/50 transition text-left">
+            <span class="text-base">📜</span>
+            <span class="text-xs font-semibold text-amber-200">Warm Paper</span>
+            <span class="text-[10px] text-zinc-400">Book sepia tint</span>
+          </button>
+          <button onclick="setPdfEyeFilter('dark')" id="mc-ef-dark" class="flex flex-col items-start gap-1 p-2.5 rounded-xl border border-zinc-800 bg-zinc-950/70 hover:border-amber-500/50 transition text-left">
+            <span class="text-base">🌙</span>
+            <span class="text-xs font-semibold text-indigo-200">Night Dark</span>
+            <span class="text-[10px] text-zinc-400">Dark page + color figs</span>
+          </button>
+          <button onclick="setPdfEyeFilter('green')" id="mc-ef-green" class="flex flex-col items-start gap-1 p-2.5 rounded-xl border border-zinc-800 bg-zinc-950/70 hover:border-amber-500/50 transition text-left">
+            <span class="text-base">🌿</span>
+            <span class="text-xs font-semibold text-emerald-200">E-Ink Green</span>
+            <span class="text-[10px] text-zinc-400">Soft forest matte</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. Global Blue-Light Amber Shield & Brightness Dimmer -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="p-3.5 rounded-xl bg-zinc-950/70 border border-zinc-800 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-amber-300 flex items-center gap-1.5">🛡️ Blue-Light Amber Shield</span>
+            <span id="label-eyecare-amber" class="text-xs font-mono text-amber-200">0%</span>
+          </div>
+          <input type="range" id="slider-eyecare-amber" min="0" max="45" step="1" value="0" oninput="updateBlueLightAmber(this.value)" class="w-full accent-amber-500 cursor-pointer" />
+          <div class="flex items-center gap-1.5 pt-0.5">
+            <button onclick="updateBlueLightAmber(0)" class="text-[10px] px-2 py-0.5 rounded bg-zinc-850 hover:bg-zinc-800 text-zinc-300 border border-zinc-750">Off</button>
+            <button onclick="updateBlueLightAmber(20)" class="text-[10px] px-2 py-0.5 rounded bg-amber-950/60 hover:bg-amber-900/70 text-amber-300 border border-amber-800/50">Evening 20%</button>
+            <button onclick="updateBlueLightAmber(35)" class="text-[10px] px-2 py-0.5 rounded bg-amber-950/80 hover:bg-amber-900 text-amber-200 border border-amber-700/60">Night 35%</button>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-zinc-950/70 border border-zinc-800 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-sky-300 flex items-center gap-1.5">🔅 Screen Brightness Dimmer</span>
+            <span id="label-eyecare-dim" class="text-xs font-mono text-sky-200">100%</span>
+          </div>
+          <input type="range" id="slider-eyecare-dim" min="60" max="100" step="2" value="100" oninput="updateScreenDimmer(this.value)" class="w-full accent-sky-500 cursor-pointer" />
+          <div class="flex items-center gap-1.5 pt-0.5">
+            <button onclick="updateScreenDimmer(100)" class="text-[10px] px-2 py-0.5 rounded bg-zinc-850 hover:bg-zinc-800 text-zinc-300 border border-zinc-750">100%</button>
+            <button onclick="updateScreenDimmer(84)" class="text-[10px] px-2 py-0.5 rounded bg-zinc-850 hover:bg-zinc-800 text-zinc-300 border border-zinc-750">Cozy 84%</button>
+            <button onclick="updateScreenDimmer(70)" class="text-[10px] px-2 py-0.5 rounded bg-zinc-850 hover:bg-zinc-800 text-zinc-300 border border-zinc-750">Late 70%</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. 20-20-20 Eye-Rest Guardian -->
+      <div class="p-3.5 rounded-xl bg-emerald-950/20 border border-emerald-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-emerald-300">⏲️ 20-20-20 Eye-Rest Guardian</span>
+            <span id="label-eyecare-countdown" class="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-zinc-800">Off</span>
+          </div>
+          <p class="text-[11px] text-zinc-400">Har 20 min me gentle bell bajegi: 20 sec ke liye 20 ft door dekho &amp; blink karo.</p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="triggerEyeRestBreak()" class="text-[11px] font-medium px-2.5 py-1.5 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-zinc-300 border border-zinc-750 transition">🔔 Test Break</button>
+          <button onclick="toggleEyeRestGuardian()" id="btn-eyecare-guardian" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition">Enable 20m</button>
+        </div>
+      </div>
+
+      <!-- 4. Hard-Copy Assignment Helper: Suno & Likho -->
+      <div class="p-3.5 rounded-xl bg-indigo-950/25 border border-indigo-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-1">
+          <div class="text-xs font-bold text-indigo-300">🔊 Suno &amp; Likho (Hard-Copy Mode)</div>
+          <p class="text-[11px] text-zinc-400">Screen ko baar-baar mat dekho — slow handwriting speed (0.78x) pe answer sunte-sunte copy me likho.</p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="toggleSunoLikho('notes'); toggleEyeCareModal(false);" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 text-white transition">📝 Read Notes</button>
+          <button onclick="toggleSunoLikho('ai'); toggleEyeCareModal(false);" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-white transition">🤖 Read AI</button>
+        </div>
+      </div>
+
+      <!-- 5. Text Sharpness & Super-Sampling Clarity (Retina HD) -->
+      <div class="p-3.5 rounded-xl bg-zinc-950/70 border border-zinc-800 space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+              <span>🔍 Text Sharpness &amp; Clarity</span>
+            </span>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">Super-Sampling HD</span>
+          </div>
+          <span id="label-eyecare-sharpness" class="text-xs font-mono text-indigo-300 font-bold">2.25x Ultra</span>
+        </div>
+        
+        <!-- Sharpness Multiplier Presets -->
+        <div class="grid grid-cols-3 gap-2">
+          <button onclick="setPdfSharpness(1.5)" id="btn-sharpness-15" class="py-2 px-2 rounded-xl border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:border-zinc-700 transition text-center">
+            <span class="block font-bold">1.5x</span>
+            <span class="text-[10px] text-zinc-400">Normal (Fast)</span>
+          </button>
+          <button onclick="setPdfSharpness(2.0)" id="btn-sharpness-20" class="py-2 px-2 rounded-xl border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:border-zinc-700 transition text-center">
+            <span class="block font-bold">2.0x</span>
+            <span class="text-[10px] text-zinc-400">Crisp HD</span>
+          </button>
+          <button onclick="setPdfSharpness(2.5)" id="btn-sharpness-25" class="py-2 px-2 rounded-xl border border-indigo-500 bg-indigo-950/40 text-xs text-indigo-200 ring-1 ring-indigo-500/40 transition text-center">
+            <span class="block font-bold text-white">💎 2.5x</span>
+            <span class="text-[10px] text-indigo-300 font-semibold">Ultra Retina</span>
+          </button>
+        </div>
+
+        <!-- Text Contrast Booster Slider -->
+        <div class="space-y-1.5 pt-1">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] text-zinc-400 font-medium">Text Contrast &amp; Edge Punch</span>
+            <span id="label-eyecare-contrast" class="text-[11px] font-mono text-zinc-300 font-bold">115%</span>
+          </div>
+          <input type="range" id="slider-eyecare-contrast" min="100" max="145" step="5" value="115" oninput="updateTextContrast(this.value)" class="w-full accent-indigo-500 cursor-pointer" />
+          <div class="flex items-center justify-between text-[10px] text-zinc-400">
+            <span>100% Standard</span>
+            <span>115% Vector Smooth (Default)</span>
+            <span>145% Maximum Contrast</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="flex items-center justify-between pt-1 border-t border-zinc-800">
+        <button onclick="resetEyeCareDefaults()" class="text-xs text-zinc-400 hover:text-zinc-200 underline underline-offset-2 transition">Reset All Defaults</button>
+        <button onclick="toggleEyeCareModal(false)" class="text-xs font-bold px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white border border-zinc-700 transition">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 20-20-20 Eye-Rest Break Calm Overlay -->
+  <div id="modal-eye-rest-break" class="fixed inset-0 z-[90] hidden bg-zinc-950/92 backdrop-blur-md flex items-center justify-center p-6">
+    <div class="max-w-md w-full bg-zinc-900 border border-emerald-500/40 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
+      <div class="w-14 h-14 mx-auto rounded-full bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-2xl">🌿</div>
+      <div class="space-y-1">
+        <h3 class="text-lg font-bold text-emerald-300">20-20-20 Eye Rest Time</h3>
+        <p class="text-xs text-zinc-300 leading-relaxed">Pen rakh do aur <strong class="text-white">20 feet door</strong> kisi wall ya window ke bahar dekho. 5 baar slowly aankhein blink karo.</p>
+      </div>
+      <div id="eye-rest-seconds" class="text-4xl font-black font-mono text-white tracking-tight">20s</div>
+      <div class="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
+        <div id="eye-rest-progress" class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-1000" style="width: 100%;"></div>
+      </div>
+      <button onclick="dismissEyeRestBreak()" class="w-full py-2 rounded-xl bg-zinc-850 hover:bg-zinc-800 text-zinc-200 text-xs font-semibold border border-zinc-750 transition">
+        ✓ Eyes Relaxed — Back to Study
+      </button>
+    </div>
+  </div>
+
+  <!-- Floating "Suno & Likho" Handwriting Dictation Bar -->
+  <div id="suno-likho-bar" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[75] hidden w-[94vw] max-w-lg bg-zinc-900/95 backdrop-blur-md border border-emerald-500/50 rounded-2xl shadow-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+    <div class="flex items-center gap-2.5 min-w-0 flex-1">
+      <span id="suno-pulse-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] font-bold text-emerald-300 shrink-0">🔊 Suno &amp; Likho</span>
+          <span id="suno-source-badge" class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-300 shrink-0">Notes</span>
+        </div>
+        <p id="suno-likho-preview" class="text-[11px] text-zinc-400 truncate">Reading slowly for hard-copy writing...</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button onclick="cycleSunoSpeed()" id="btn-suno-speed" title="Change handwriting narration speed" class="text-[11px] font-mono px-2 py-1 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-amber-300 border border-zinc-750 transition">0.78x Write</button>
+      <button onclick="pauseResumeSuno()" id="btn-suno-pause" title="Pause / Resume narration" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition">⏸ Pause</button>
+      <button onclick="stopSunoLikho()" title="Stop narration" class="text-xs font-semibold px-2 py-1 rounded-lg bg-red-950/70 hover:bg-red-700 text-red-200 hover:text-white border border-red-800/50 transition">■ Stop</button>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       4K AI PAGE ENHANCER MODAL (Gemini Vision + Super-Resolution Document Cleaner)
+       ======================================================================== -->
+  <div id="modal-ai-enhance" class="fixed inset-0 z-[85] hidden bg-black/80 backdrop-blur-md flex items-center justify-center p-4" onclick="if(event.target === this) closeEnhancePageModal()">
+    <div class="w-full max-w-2xl max-h-[92vh] overflow-y-auto custom-scroll bg-zinc-900 border border-violet-500/40 rounded-2xl shadow-2xl p-5 space-y-4">
+      <!-- Header -->
+      <div class="flex items-center justify-between border-b border-zinc-800 pb-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-violet-500/20 border border-violet-500/40 flex items-center justify-center text-violet-300">
+            <i data-lucide="sparkles" class="w-5 h-5 text-amber-300"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <span>✨ 4K AI Page Enhancer</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 border border-violet-500/40">Gemini Vision AI</span>
+            </h3>
+            <p class="text-[11px] text-zinc-400">Poorly-scanned / blurry pages ko 4K crystal-clear visual document + verified transcription me convert karo.</p>
+          </div>
+        </div>
+        <button onclick="closeEnhancePageModal()" class="p-1.5 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Page Target Selection -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <label class="text-xs font-bold uppercase tracking-wider text-zinc-300">Select Page to Enhance in 4K</label>
+          <span class="text-[10px] text-zinc-400 font-mono">Current: Page <span id="enhance-modal-cur-page">1</span> / <span id="enhance-modal-total-pages">55</span></span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <!-- Option 1: Enhance Current Page -->
+          <button onclick="triggerPageEnhance('current')" id="btn-enhance-target-cur" class="p-3 rounded-xl border border-zinc-800 bg-zinc-950/80 hover:border-violet-500/60 hover:bg-violet-950/30 transition text-left flex flex-col justify-between gap-1 group">
+            <div class="flex items-center justify-between">
+              <span class="text-base">📄</span>
+              <span class="text-[10px] px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-300 font-mono group-hover:bg-violet-600 group-hover:text-white transition">Active</span>
+            </div>
+            <span class="text-xs font-bold text-white">Current Page</span>
+            <span class="text-[11px] text-violet-300 font-mono">Page <span class="cur-pg-num-disp">1</span></span>
+          </button>
+
+          <!-- Option 2: Enhance Next Page (Ahead of Time) -->
+          <button onclick="triggerPageEnhance('next')" id="btn-enhance-target-next" class="p-3 rounded-xl border border-zinc-800 bg-zinc-950/80 hover:border-violet-500/60 hover:bg-violet-950/30 transition text-left flex flex-col justify-between gap-1 group">
+            <div class="flex items-center justify-between">
+              <span class="text-base">⏩</span>
+              <span class="text-[10px] px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-300 font-mono group-hover:bg-violet-600 group-hover:text-white transition">Upcoming</span>
+            </div>
+            <span class="text-xs font-bold text-white">Next Page</span>
+            <span class="text-[11px] text-emerald-300 font-mono">Page <span class="next-pg-num-disp">2</span></span>
+          </button>
+
+          <!-- Option 3: Custom Page -->
+          <div class="p-3 rounded-xl border border-zinc-800 bg-zinc-950/80 flex flex-col justify-between gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-zinc-300">Custom Page</span>
+              <span class="text-[10px] font-mono text-zinc-500">Jump ahead</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <input type="number" id="input-custom-enhance-page" min="1" max="999" value="1" class="w-16 bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-xs font-mono font-bold text-center text-white focus:outline-none focus:border-violet-500">
+              <button onclick="triggerPageEnhance('custom')" class="flex-1 py-1 px-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition shadow-sm">Enhance</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Enhancement Progress & Status Indicator (Hidden by default) -->
+      <div id="enhance-progress-card" class="hidden p-4 rounded-xl bg-violet-950/30 border border-violet-500/40 space-y-2">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <div class="w-5 h-5 border-2 border-violet-400 border-t-transparent rounded-full animate-spin"></div>
+            <span id="enhance-status-title" class="text-xs font-bold text-violet-200">Processing Page Enhancement...</span>
+          </div>
+          <span id="enhance-step-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-violet-900 text-violet-200">Step 1/3</span>
+        </div>
+        <p id="enhance-status-desc" class="text-[11px] text-zinc-400">Rendering 4K ultra-resolution buffer from PDF.js...</p>
+        <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+          <div id="enhance-progress-bar" class="h-full bg-gradient-to-r from-violet-500 via-indigo-500 to-emerald-400 transition-all duration-300" style="width: 25%;"></div>
+        </div>
+      </div>
+
+      <!-- Result & Preview Box (Hidden until enhanced) -->
+      <div id="enhance-result-card" class="hidden space-y-3 pt-1 border-t border-zinc-800">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+              <span>✓ Enhanced Page <span id="enhance-result-page-num">1</span> (4K Ultra HD)</span>
+            </span>
+            <span id="enhance-result-resolution" class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400">3840x2160</span>
+          </div>
+
+          <!-- Result Sub-Tabs: Visual Page vs Gemini Transcription -->
+          <div class="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+            <button onclick="switchEnhanceTab('visual')" id="btn-tab-enhance-visual" class="px-2.5 py-1 rounded text-xs font-semibold bg-violet-600 text-white transition">🖼️ 4K Visual</button>
+            <button onclick="switchEnhanceTab('text')" id="btn-tab-enhance-text" class="px-2.5 py-1 rounded text-xs font-semibold text-zinc-400 hover:text-white transition">📝 Gemini Text &amp; LaTeX</button>
+          </div>
+        </div>
+
+        <!-- Sub-Pane 1: 4K Visual Document Preview -->
+        <div id="pane-enhance-visual" class="w-full h-[320px] bg-zinc-950 rounded-xl border border-zinc-800 overflow-auto flex items-center justify-center p-2 relative">
+          <img id="enhance-preview-img" src="" alt="4K Enhanced Document" class="max-h-full max-w-full object-contain rounded shadow-lg">
+        </div>
+
+        <!-- Sub-Pane 2: Gemini Verified Transcription & LaTeX Formatter -->
+        <div id="pane-enhance-text" class="hidden w-full h-[320px] bg-zinc-950 rounded-xl border border-zinc-800 p-3 overflow-y-auto custom-scroll text-xs text-zinc-200 leading-relaxed font-sans select-text">
+          <div id="enhance-transcription-content" class="space-y-2"></div>
+        </div>
+
+        <!-- Action Controls -->
+        <div class="flex items-center justify-between pt-2 border-t border-zinc-800/80 flex-wrap gap-2">
+          <div class="flex items-center gap-2">
+            <button onclick="applyEnhancedToCurrentViewer()" id="btn-apply-enhanced" class="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5">
+              <span>✓ Apply 4K to PDF Viewer</span>
+            </button>
+            <button onclick="insertEnhancedTranscriptionToNotes()" id="btn-insert-enhanced" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-indigo-300 text-xs font-semibold border border-zinc-700 transition flex items-center gap-1">
+              <span>➕ Insert to Notes</span>
+            </button>
+            <button onclick="listenEnhancedTranscription()" id="btn-listen-enhanced" class="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-800 text-emerald-300 text-xs font-semibold border border-emerald-700/60 transition flex items-center gap-1">
+              <span>🔊 Suno &amp; Likho</span>
+            </button>
+          </div>
+          <button onclick="closeEnhancePageModal()" class="px-3 py-1.5 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-zinc-300 text-xs font-semibold border border-zinc-750 transition">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Client-Side App Logic -->
+  <script src="/js/app.js"></script>
+  <script>
+    lucide.createIcons();
+  </script>
+</body>
+</html>
