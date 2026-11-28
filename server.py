@@ -150,6 +150,18 @@ def backup_db_to_telegram() -> bool:
         with open(tmp_backup, "rb") as f:
             db_bytes = f.read()
 
+        # Remember previous pinned DB backup message so we can keep the channel clean (only 1 snapshot)
+        old_pinned_msg_id = None
+        try:
+            chat_resp = requests.get(f"https://api.telegram.org/bot{token}/getChat?chat_id={chat_id}", timeout=8).json()
+            if chat_resp.get("ok"):
+                pinned = chat_resp.get("result", {}).get("pinned_message") or {}
+                doc = pinned.get("document") or {}
+                if doc.get("file_name") == "studybuddy_backup.db":
+                    old_pinned_msg_id = pinned.get("message_id")
+        except Exception:
+            pass
+
         url = f"https://api.telegram.org/bot{token}/sendDocument"
         files = {"document": ("studybuddy_backup.db", db_bytes, "application/octet-stream")}
         data = {
@@ -166,6 +178,15 @@ def backup_db_to_telegram() -> bool:
                     json={"chat_id": chat_id, "message_id": msg_id, "disable_notification": True},
                     timeout=10,
                 )
+                if old_pinned_msg_id and old_pinned_msg_id != msg_id:
+                    try:
+                        requests.post(
+                            f"https://api.telegram.org/bot{token}/deleteMessage",
+                            json={"chat_id": chat_id, "message_id": old_pinned_msg_id},
+                            timeout=8,
+                        )
+                    except Exception:
+                        pass
             return True
         return False
     except Exception as e:
@@ -808,6 +829,7 @@ def rename_tree_node(data: dict):
         # Also update linked assignment session title if any
         conn.execute("UPDATE assignment_sessions SET title = ? WHERE node_id = ?", (new_title, node_id))
         conn.commit()
+        schedule_db_backup_async(2.0)
         return {"status": "renamed", "node_id": node_id, "title": new_title}
     finally:
         conn.close()
@@ -819,6 +841,7 @@ def delete_tree_node(node_id: int):
     try:
         conn.execute("DELETE FROM academic_nodes WHERE id = ?", (node_id,))
         conn.commit()
+        schedule_db_backup_async(2.0)
         return {"status": "deleted", "node_id": node_id}
     finally:
         conn.close()
@@ -902,6 +925,7 @@ def save_workspace_page(data: PageSaveRequest):
             conn.execute("UPDATE academic_nodes SET current_page = ? WHERE id = ?", (data.page_number, sess["node_id"]))
 
         conn.commit()
+        schedule_db_backup_async(12.0)
         return {"status": "saved", "timestamp": now_iso[:19].replace("T", " ")}
     finally:
         conn.close()
