@@ -16,6 +16,7 @@ import time
 import json
 import sqlite3
 import base64
+import threading
 from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
 from typing import Optional, List
@@ -127,6 +128,95 @@ def download_pdf_from_telegram(file_id: str) -> Optional[bytes]:
     except Exception as e:
         print("Telegram Download Exception:", e)
         return None
+
+
+_db_backup_timer = None
+_db_backup_lock = threading.Lock()
+
+
+def backup_db_to_telegram() -> bool:
+    """Create a clean SQLite snapshot and pin it in the Private Telegram Channel."""
+    token, chat_id = _tg_creds()
+    if not token or not chat_id or not os.path.exists(DB_PATH):
+        return False
+    tmp_backup = os.path.join(DB_DIR, "studybuddy_cloud_snapshot.db")
+    try:
+        src = sqlite3.connect(DB_PATH)
+        dst = sqlite3.connect(tmp_backup)
+        src.backup(dst)
+        dst.close()
+        src.close()
+
+        with open(tmp_backup, "rb") as f:
+            db_bytes = f.read()
+
+        url = f"https://api.telegram.org/bot{token}/sendDocument"
+        files = {"document": ("studybuddy_backup.db", db_bytes, "application/octet-stream")}
+        data = {
+            "chat_id": chat_id,
+            "caption": f"🗄️ StudyBuddy DB Cloud Snapshot • {datetime.now().strftime('%d %b %Y %I:%M %p')}",
+            "disable_notification": True,
+        }
+        resp = requests.post(url, data=data, files=files, timeout=30).json()
+        if resp.get("ok"):
+            msg_id = resp["result"].get("message_id")
+            if msg_id:
+                requests.post(
+                    f"https://api.telegram.org/bot{token}/pinChatMessage",
+                    json={"chat_id": chat_id, "message_id": msg_id, "disable_notification": True},
+                    timeout=10,
+                )
+            return True
+        return False
+    except Exception as e:
+        print("DB Backup to Telegram Exception:", e)
+        return False
+    finally:
+        if os.path.exists(tmp_backup):
+            try:
+                os.remove(tmp_backup)
+            except Exception:
+                pass
+
+
+def schedule_db_backup_async(delay_seconds: float = 3.0):
+    """Debounced background backup of SQLite state to Telegram Channel."""
+    if not is_telegram_configured():
+        return
+    global _db_backup_timer
+    with _db_backup_lock:
+        if _db_backup_timer is not None:
+            _db_backup_timer.cancel()
+        _db_backup_timer = threading.Timer(delay_seconds, backup_db_to_telegram)
+        _db_backup_timer.daemon = True
+        _db_backup_timer.start()
+
+
+def restore_db_from_telegram_if_render():
+    """On Render ephemeral boots, automatically restore the pinned DB snapshot from Telegram."""
+    if os.getenv("RENDER", "").lower() != "true":
+        return
+    token, chat_id = _tg_creds()
+    if not token or not chat_id:
+        return
+    try:
+        chat_resp = requests.get(f"https://api.telegram.org/bot{token}/getChat?chat_id={chat_id}", timeout=10).json()
+        if not chat_resp.get("ok"):
+            return
+        pinned = chat_resp.get("result", {}).get("pinned_message") or {}
+        doc = pinned.get("document") or {}
+        if doc.get("file_name") != "studybuddy_backup.db" or not doc.get("file_id"):
+            return
+        r1 = requests.get(f"https://api.telegram.org/bot{token}/getFile?file_id={doc['file_id']}", timeout=10).json()
+        if not r1.get("ok"):
+            return
+        dl = requests.get(f"https://api.telegram.org/file/bot{token}/{r1['result']['file_path']}", timeout=30)
+        if dl.status_code == 200 and len(dl.content) > 4096:
+            with open(DB_PATH, "wb") as f:
+                f.write(dl.content)
+            print("Restored latest studybuddy_backup.db from Telegram Cloud Vault on Render boot!")
+    except Exception as e:
+        print("Render DB restore note:", e)
 
 
 # -----------------------------------------------------------------------------
@@ -323,6 +413,7 @@ def init_all_tables():
         conn.close()
 
 
+restore_db_from_telegram_if_render()
 init_all_tables()
 
 
@@ -695,6 +786,7 @@ def create_tree_node(data: dict):
             VALUES (?, ?, ?, ?, ?, ?)
         """, (parent_id, title, node_type, code, order_index, now_iso))
         conn.commit()
+        schedule_db_backup_async(2.0)
         return {"status": "created", "node_id": cur.lastrowid}
     finally:
         conn.close()
@@ -890,6 +982,7 @@ async def upload_assignment_pdf(
                 (session_id, idx, text.strip(), now_iso),
             )
         conn.commit()
+        schedule_db_backup_async(2.0)
         return {"session_id": session_id, "node_id": node_id, "total_pages": total_pages, "telegram_synced": bool(tg_file_id)}
     finally:
         conn.close()
@@ -1528,10 +1621,21 @@ def sync_all_pdfs_to_telegram_api():
                 conn.execute("UPDATE assignment_sessions SET telegram_file_id = ? WHERE node_id = ?", (tg_id, node["id"]))
                 synced_count += 1
         conn.commit()
+        schedule_db_backup_async(2.0)
     finally:
         conn.close()
 
     return {"status": "success", "synced_count": synced_count}
+
+
+@app.post("/api/telegram/backup-db")
+def manual_backup_db_to_telegram_api():
+    if not is_telegram_configured():
+        raise HTTPException(status_code=400, detail="Telegram Cloud Vault is not configured.")
+    ok = backup_db_to_telegram()
+    if not ok:
+        raise HTTPException(status_code=500, detail="Failed to pin database snapshot to Telegram channel.")
+    return {"status": "success", "message": "Database snapshot pinned to your Telegram channel!"}
 
 
 # Mount Static Frontend

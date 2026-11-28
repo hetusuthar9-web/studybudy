@@ -1427,12 +1427,12 @@ function renderTreeBranch(nodes, parentEl, depth) {
     const actionsSpan = document.createElement('span');
     actionsSpan.className = 'opacity-65 group-hover:opacity-100 flex items-center gap-0.5 transition-opacity ml-1';
 
-    // 0. Upload PDF directly into this folder
+    // 0. Unmistakable Emerald "+" Button (Upload 1 or Bulk PDFs right next to Subfolder button)
     if (!isDoc && node.node_type !== 'semester') {
       const upBtn = document.createElement('button');
-      upBtn.title = `Upload PDF into "${node.title}"`;
-      upBtn.className = 'p-1 text-emerald-400/80 hover:text-emerald-300 rounded hover:bg-zinc-700/80 transition';
-      upBtn.innerHTML = '<i data-lucide="file-up" class="w-3 h-3"></i>';
+      upBtn.title = `Upload PDF(s) inside "${node.title}"`;
+      upBtn.className = 'px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-white border border-emerald-500/35 text-[11px] font-extrabold leading-none transition flex items-center justify-center';
+      upBtn.textContent = '+';
       upBtn.onclick = (e) => {
         e.stopPropagation();
         openUploadInFolderModal(node.id, node.title, node.code || '');
@@ -1791,6 +1791,35 @@ function syncSubjectFromFolderSelect() {
   subInput.value = (opt && opt.dataset && opt.dataset.code) ? opt.dataset.code : 'PCE';
 }
 
+function handleUploadFilesPreview() {
+  const fileInput = document.getElementById('upload-doc-file');
+  const preview = document.getElementById('upload-files-preview');
+  const singleTitleWrap = document.getElementById('upload-single-title-wrap');
+  const btn = document.getElementById('btn-submit-upload');
+  if (!fileInput || !preview) return;
+
+  const files = Array.from(fileInput.files || []);
+  if (files.length === 0) {
+    preview.classList.add('hidden');
+    preview.innerHTML = '';
+    if (singleTitleWrap) singleTitleWrap.classList.remove('hidden');
+    if (btn) btn.textContent = 'Upload PDF(s)';
+    return;
+  }
+
+  if (files.length > 1) {
+    if (singleTitleWrap) singleTitleWrap.classList.add('hidden');
+    if (btn) btn.textContent = `Upload All ${files.length} PDFs (Bulk)`;
+  } else {
+    if (singleTitleWrap) singleTitleWrap.classList.remove('hidden');
+    if (btn) btn.textContent = 'Upload & Render 1:1 Canvas';
+  }
+
+  preview.innerHTML = `<div class="font-bold text-emerald-400 mb-1">📄 ${files.length} PDF(s) ready to upload:</div>` +
+    files.map((f, idx) => `<div class="truncate text-zinc-300">${idx + 1}. ${f.name} <span class="text-zinc-500">(${(f.size / (1024 * 1024)).toFixed(2)} MB)</span></div>`).join('');
+  preview.classList.remove('hidden');
+}
+
 function toggleUploadModal(preselectNodeId = null) {
   const modal = document.getElementById('modal-upload-tree');
   if (!modal) return;
@@ -1799,8 +1828,14 @@ function toggleUploadModal(preselectNodeId = null) {
     populateUploadFolderDropdown(preselectNodeId);
     const titleInput = document.getElementById('upload-doc-title');
     const fileInput = document.getElementById('upload-doc-file');
+    const preview = document.getElementById('upload-files-preview');
+    const progWrap = document.getElementById('upload-progress-wrap');
+    const singleTitleWrap = document.getElementById('upload-single-title-wrap');
     if (titleInput) titleInput.value = '';
     if (fileInput) fileInput.value = '';
+    if (preview) { preview.classList.add('hidden'); preview.innerHTML = ''; }
+    if (progWrap) progWrap.classList.add('hidden');
+    if (singleTitleWrap) singleTitleWrap.classList.remove('hidden');
   }
   modal.classList.toggle('hidden');
   if (willOpen && window.lucide) lucide.createIcons();
@@ -1817,37 +1852,59 @@ async function submitTreePdfUpload() {
   const folderSelect = document.getElementById('upload-folder-select');
   const parentNodeId = folderSelect ? folderSelect.value : '';
   const subject = (document.getElementById('upload-subject-select')?.value || 'PCE').trim();
-  const title = (document.getElementById('upload-doc-title')?.value || '').trim();
+  const customTitle = (document.getElementById('upload-doc-title')?.value || '').trim();
   const fileInput = document.getElementById('upload-doc-file');
   const btn = document.getElementById('btn-submit-upload');
+  const progWrap = document.getElementById('upload-progress-wrap');
+  const progText = document.getElementById('upload-progress-text');
+  const progCount = document.getElementById('upload-progress-count');
+  const progBar = document.getElementById('upload-progress-bar');
 
-  if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
-    alert('Please choose a PDF file.');
+  const files = fileInput && fileInput.files ? Array.from(fileInput.files) : [];
+  if (files.length === 0) {
+    alert('Please choose 1 or more PDF files.');
     return;
   }
 
-  const finalTitle = title || fileInput.files[0].name.replace(/\.pdf$/i, '');
-
-  const formData = new FormData();
-  formData.append('title', finalTitle);
-  formData.append('subject', subject);
-  if (parentNodeId) {
-    formData.append('parent_node_id', parentNodeId);
-  }
-  formData.append('file', fileInput.files[0]);
-
   if (btn) {
     btn.disabled = true;
-    btn.textContent = 'Uploading & Syncing...';
+    btn.textContent = files.length > 1 ? `Uploading ${files.length} PDFs...` : 'Uploading & Syncing...';
   }
+  if (progWrap) progWrap.classList.remove('hidden');
+
+  let successCount = 0;
+  let tgSyncedCount = 0;
+  let lastError = null;
 
   try {
-    const res = await fetch('/api/workspace/upload-pdf', {
-      method: 'POST',
-      body: formData
-    });
-    if (!res.ok) throw new Error('Upload failed');
-    const upData = await res.json();
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const finalTitle = (files.length === 1 && customTitle) ? customTitle : f.name.replace(/\.pdf$/i, '');
+
+      if (progText) progText.textContent = `Uploading: ${f.name} ☁️`;
+      if (progCount) progCount.textContent = `${i + 1}/${files.length}`;
+      if (progBar) progBar.style.width = `${Math.round(((i + 0.3) / files.length) * 100)}%`;
+
+      const formData = new FormData();
+      formData.append('title', finalTitle);
+      formData.append('subject', subject);
+      if (parentNodeId) formData.append('parent_node_id', parentNodeId);
+      formData.append('file', f);
+
+      const res = await fetch('/api/workspace/upload-pdf', {
+        method: 'POST',
+        body: formData
+      });
+      if (!res.ok) {
+        const errJ = await res.json().catch(() => ({}));
+        throw new Error(errJ.detail || `Failed on ${f.name}`);
+      }
+      const upData = await res.json();
+      successCount++;
+      if (upData.telegram_synced) tgSyncedCount++;
+      if (progBar) progBar.style.width = `${Math.round(((i + 1) / files.length) * 100)}%`;
+    }
+
     toggleUploadModal();
 
     // Auto-expand the target folder and its ancestors
@@ -1870,14 +1927,16 @@ async function submitTreePdfUpload() {
     await loadCourseTree();
     await loadActiveWorkspace(1);
     if (typeof loadTelegramStatus === 'function') loadTelegramStatus();
-    const tgNote = upData.telegram_synced ? ' (Backed up to Telegram Vault ☁️)' : '';
-    alert(`✅ Upload complete!${tgNote}`);
+
+    const tgMsg = tgSyncedCount > 0 ? ` (${tgSyncedCount} synced to Telegram Vault ☁️)` : '';
+    alert(`✅ Uploaded ${successCount} PDF(s) successfully!${tgMsg}`);
   } catch (e) {
-    alert('Error uploading PDF: ' + e);
+    lastError = e;
+    alert(`Uploaded ${successCount}/${files.length}. Error: ${e.message || e}`);
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = 'Upload & Render 1:1 Canvas';
+      btn.textContent = 'Upload PDF(s)';
     }
   }
 }
