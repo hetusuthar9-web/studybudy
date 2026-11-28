@@ -516,6 +516,11 @@
                   <span id="ws-label-sharpness">2.25x</span>
                 </button>
 
+                <button onclick="toggleScrollMode()" id="ws-btn-scroll-mode" title="Toggle Continuous Scroll vs Single Page Mode" class="flex items-center gap-1 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold px-2 py-1 rounded-md transition shadow-sm">
+                  <span>📜</span>
+                  <span id="ws-label-scroll-mode">Scroll</span>
+                </button>
+
                 <button onclick="openFullscreenPdf()" title="Open Fullscreen PDF (Cinema Mode)" class="flex items-center gap-1 bg-zinc-800 hover:bg-indigo-600 hover:text-white text-zinc-300 px-2 py-1 rounded-md text-[11px] sm:text-xs font-semibold border border-zinc-700 hover:border-indigo-500 transition shadow-sm">
                   <i data-lucide="maximize-2" class="w-3.5 h-3.5 text-indigo-400"></i>
                   <span class="hidden sm:inline">Fullscreen</span>
@@ -526,8 +531,10 @@
             <!-- Canvas Viewport with Auto-Scroll & Margins (Zero Left Clipping) -->
             <div id="pdf-canvas-wrapper" class="flex-1 overflow-auto custom-scroll bg-zinc-950/90 rounded-lg p-2 relative border border-zinc-800/80">
               <div id="pdf-inner-box" class="min-w-full w-max flex flex-col items-start sm:items-center justify-start py-2 px-3">
-                <!-- Physical High-DPI Canvas -->
+                <!-- Physical High-DPI Canvas (Single-Page Mode) -->
                 <canvas id="pdf-page-canvas" class="shadow-2xl rounded border border-zinc-800 block m-auto cursor-zoom-in" title="Double click to toggle 160% zoom, Ctrl+Scroll to zoom"></canvas>
+                <!-- Continuous Multi-Page Scroll Stack -->
+                <div id="pdf-scroll-container" class="hidden w-full flex flex-col items-start sm:items-center gap-4"></div>
               </div>
 
               <!-- Text Fallback (for non-PDF sessions) -->
@@ -1432,6 +1439,11 @@
           <span id="fs-label-sharpness" class="text-[11px] hidden xl:inline">2.25x</span>
         </button>
 
+        <button onclick="toggleScrollMode()" id="fs-btn-scroll-mode" title="Toggle Continuous Scroll vs Single Page Mode" class="flex items-center gap-0.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold px-1.5 py-1.5 rounded-lg border border-emerald-500/40 transition">
+          <span>📜</span>
+          <span id="fs-label-scroll-mode" class="text-[11px] hidden xl:inline">Scroll</span>
+        </button>
+
         <!-- 4K AI Page Enhancer Fullscreen Button -->
         <button onclick="openEnhancePageModal()" id="fs-btn-ai-enhance" title="Enhance current or upcoming page in 4K AI Clarity" class="flex items-center gap-1 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white px-2 py-1.5 rounded-lg text-xs font-bold border border-violet-400/40 shadow-sm transition">
           <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-300"></i>
@@ -1472,6 +1484,7 @@
       <div id="fs-canvas-wrapper" class="flex-1 overflow-auto custom-scroll bg-zinc-950 p-1.5 sm:p-4 relative">
         <div id="fs-inner-box" class="min-w-full w-max flex flex-col items-start sm:items-center justify-start py-2 px-3">
           <canvas id="fs-page-canvas" class="shadow-2xl rounded border border-zinc-800 block m-auto cursor-zoom-in" title="Double click to toggle 160% zoom, Ctrl+Scroll to zoom"></canvas>
+          <div id="fs-scroll-container" class="hidden w-full flex flex-col items-start sm:items-center gap-5"></div>
         </div>
 
         <!-- Spinner -->

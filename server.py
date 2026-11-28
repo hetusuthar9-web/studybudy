@@ -1662,6 +1662,12 @@ def manual_backup_db_to_telegram_api():
     return {"status": "success", "message": "Database snapshot pinned to your Telegram channel!"}
 
 
+@app.get("/health")
+@app.get("/ping")
+def health_check():
+    return {"status": "awake", "service": "StudyBuddy AOS", "time": datetime.now(IST).isoformat()}
+
+
 # Mount Static Frontend
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 os.makedirs(STATIC_DIR, exist_ok=True)
