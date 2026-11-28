@@ -20,9 +20,10 @@ from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
 from typing import Optional, List
 
+import requests
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -52,9 +53,80 @@ DB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "database")
 DB_PATH = os.path.join(DB_DIR, "studybuddy.db")
 OUTPUTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs")
 UPLOADS_DIR = os.path.join(DB_DIR, "uploads")
+UPLOADS_CACHE_DIR = os.path.join(UPLOADS_DIR, "cache")
 os.makedirs(DB_DIR, exist_ok=True)
 os.makedirs(OUTPUTS_DIR, exist_ok=True)
 os.makedirs(UPLOADS_DIR, exist_ok=True)
+os.makedirs(UPLOADS_CACHE_DIR, exist_ok=True)
+
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+
+
+def _tg_creds():
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or TELEGRAM_BOT_TOKEN
+    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip() or TELEGRAM_CHAT_ID
+    return token, chat_id
+
+
+def is_telegram_configured() -> bool:
+    token, chat_id = _tg_creds()
+    return bool(token and chat_id)
+
+
+def upload_pdf_to_telegram(file_bytes: bytes, filename: str, caption: str = "") -> Optional[str]:
+    token, chat_id = _tg_creds()
+    if not token or not chat_id:
+        return None
+    try:
+        url = f"https://api.telegram.org/bot{token}/sendDocument"
+        files = {"document": (filename, file_bytes, "application/pdf")}
+        data = {
+            "chat_id": chat_id,
+            "caption": caption[:1024] if caption else f"StudyBuddy Cloud Vault: {filename}",
+        }
+        resp = requests.post(url, data=data, files=files, timeout=60)
+        res_json = resp.json()
+        if res_json.get("ok"):
+            return res_json.get("result", {}).get("document", {}).get("file_id")
+        print("Telegram Upload Error:", res_json)
+        return None
+    except Exception as e:
+        print("Telegram Upload Exception:", e)
+        return None
+
+
+def download_pdf_from_telegram(file_id: str) -> Optional[bytes]:
+    token, _ = _tg_creds()
+    if not token or not file_id:
+        return None
+
+    cached_file = os.path.join(UPLOADS_CACHE_DIR, f"{file_id}.pdf")
+    if os.path.exists(cached_file):
+        try:
+            with open(cached_file, "rb") as f:
+                return f.read()
+        except Exception:
+            pass
+
+    try:
+        r1 = requests.get(f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}", timeout=15).json()
+        if not r1.get("ok"):
+            return None
+        tg_path = r1["result"]["file_path"]
+        r2 = requests.get(f"https://api.telegram.org/file/bot{token}/{tg_path}", timeout=60)
+        if r2.status_code == 200:
+            content = r2.content
+            try:
+                with open(cached_file, "wb") as f:
+                    f.write(content)
+            except Exception:
+                pass
+            return content
+        return None
+    except Exception as e:
+        print("Telegram Download Exception:", e)
+        return None
 
 
 # -----------------------------------------------------------------------------
@@ -163,6 +235,12 @@ def init_all_tables():
             conn.execute("ALTER TABLE assignment_sessions ADD COLUMN pdf_file_path TEXT;")
         if "node_id" not in cols:
             conn.execute("ALTER TABLE assignment_sessions ADD COLUMN node_id INTEGER;")
+        if "telegram_file_id" not in cols:
+            conn.execute("ALTER TABLE assignment_sessions ADD COLUMN telegram_file_id TEXT;")
+
+        node_cols = [c["name"] for c in conn.execute("PRAGMA table_info(academic_nodes)").fetchall()]
+        if "telegram_file_id" not in node_cols:
+            conn.execute("ALTER TABLE academic_nodes ADD COLUMN telegram_file_id TEXT;")
 
         # Seed Tree if Empty
         tree_count = conn.execute("SELECT COUNT(*) FROM academic_nodes;").fetchone()[0]
@@ -475,13 +553,17 @@ def get_active_workspace(page: Optional[int] = None):
 
         session = dict(session_row)
         pdf_path = session.get("pdf_file_path")
+        tg_file_id = session.get("telegram_file_id")
         has_pdf = False
         pdf_url = None
         if pdf_path:
             full_pdf_path = pdf_path if os.path.isabs(pdf_path) else os.path.join(os.path.dirname(os.path.abspath(__file__)), pdf_path)
-            if os.path.exists(full_pdf_path):
+            if os.path.exists(full_pdf_path) or tg_file_id:
                 has_pdf = True
                 pdf_url = f"/api/workspace/pdf-file/{session['id']}"
+        elif tg_file_id:
+            has_pdf = True
+            pdf_url = f"/api/workspace/pdf-file/{session['id']}"
 
         target_page = page if (page and 1 <= page <= session["total_pages"]) else session["current_page"]
 
@@ -513,15 +595,36 @@ def get_active_workspace(page: Optional[int] = None):
 def stream_workspace_pdf(session_id: int):
     conn = get_db()
     try:
-        row = conn.execute("SELECT pdf_file_path FROM assignment_sessions WHERE id = ?", (session_id,)).fetchone()
-        if not row or not row["pdf_file_path"]:
-            raise HTTPException(status_code=404, detail="No PDF file associated with this session")
+        row = conn.execute("SELECT pdf_file_path, telegram_file_id, node_id FROM assignment_sessions WHERE id = ?", (session_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Session not found")
+
         file_path = row["pdf_file_path"]
-        if not os.path.isabs(file_path):
-            file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), file_path)
-        if not os.path.exists(file_path):
-            raise HTTPException(status_code=404, detail="PDF file not found on disk")
-        return FileResponse(file_path, media_type="application/pdf", headers={"Accept-Ranges": "bytes"})
+        tg_file_id = row["telegram_file_id"]
+        if not tg_file_id and row["node_id"]:
+            n_row = conn.execute("SELECT telegram_file_id FROM academic_nodes WHERE id = ?", (row["node_id"],)).fetchone()
+            if n_row:
+                tg_file_id = n_row["telegram_file_id"]
+
+        if file_path:
+            abs_path = file_path if os.path.isabs(file_path) else os.path.join(os.path.dirname(os.path.abspath(__file__)), file_path)
+            if os.path.exists(abs_path):
+                return FileResponse(abs_path, media_type="application/pdf", headers={"Accept-Ranges": "bytes"})
+
+        if tg_file_id:
+            bytes_data = download_pdf_from_telegram(tg_file_id)
+            if bytes_data:
+                if file_path:
+                    try:
+                        abs_path = file_path if os.path.isabs(file_path) else os.path.join(os.path.dirname(os.path.abspath(__file__)), file_path)
+                        os.makedirs(os.path.dirname(abs_path), exist_ok=True)
+                        with open(abs_path, "wb") as f:
+                            f.write(bytes_data)
+                    except Exception:
+                        pass
+                return Response(content=bytes_data, media_type="application/pdf", headers={"Accept-Ranges": "bytes"})
+
+        raise HTTPException(status_code=404, detail="PDF file not found on disk or Telegram Cloud Vault")
     finally:
         conn.close()
 
@@ -650,15 +753,15 @@ def select_tree_document(node_id: int):
         if session:
             conn.execute("""
                 UPDATE assignment_sessions 
-                SET is_active = 1, last_accessed = ?, pdf_file_path = COALESCE(pdf_file_path, ?), current_page = ?
+                SET is_active = 1, last_accessed = ?, pdf_file_path = COALESCE(pdf_file_path, ?), telegram_file_id = COALESCE(telegram_file_id, ?), current_page = ?
                 WHERE id = ?
-            """, (now_iso, node["file_path"], node["current_page"] or 1, session["id"]))
+            """, (now_iso, node["file_path"], node["telegram_file_id"], node["current_page"] or 1, session["id"]))
             session_id = session["id"]
         else:
             cur = conn.execute("""
-                INSERT INTO assignment_sessions (title, subject, source_type, total_pages, current_page, created_at, last_accessed, is_active, pdf_file_path, node_id)
-                VALUES (?, ?, 'pdf_document', ?, ?, ?, ?, 1, ?, ?)
-            """, (node["title"], node["code"] or "ACADEMIC", node["total_pages"], node["current_page"], now_iso, now_iso, node["file_path"], node_id))
+                INSERT INTO assignment_sessions (title, subject, source_type, total_pages, current_page, created_at, last_accessed, is_active, pdf_file_path, node_id, telegram_file_id)
+                VALUES (?, ?, 'pdf_document', ?, ?, ?, ?, 1, ?, ?, ?)
+            """, (node["title"], node["code"] or "ACADEMIC", node["total_pages"], node["current_page"], now_iso, now_iso, node["file_path"], node_id, node["telegram_file_id"]))
             session_id = cur.lastrowid
 
             for p in range(1, (node["total_pages"] or 1) + 1):
@@ -735,15 +838,16 @@ async def upload_assignment_pdf(
         f.write(content)
 
     rel_file_path = os.path.relpath(file_disk_path, os.path.dirname(os.path.abspath(__file__)))
+    tg_file_id = upload_pdf_to_telegram(content, safe_filename, caption=f"📘 StudyBuddy Cloud Vault\n📄 {title.strip()} ({subject.strip()})")
     now_iso = datetime.now().isoformat()
     conn = get_db()
     try:
         node_id = None
         if parent_node_id:
             cur = conn.execute("""
-                INSERT INTO academic_nodes (parent_id, title, node_type, code, file_path, total_pages, current_page, order_index, created_at)
-                VALUES (?, ?, 'document', ?, ?, ?, 1, 0, ?)
-            """, (parent_node_id, title.strip(), subject.strip(), rel_file_path, total_pages, now_iso))
+                INSERT INTO academic_nodes (parent_id, title, node_type, code, file_path, total_pages, current_page, order_index, created_at, telegram_file_id)
+                VALUES (?, ?, 'document', ?, ?, ?, 1, 0, ?, ?)
+            """, (parent_node_id, title.strip(), subject.strip(), rel_file_path, total_pages, now_iso, tg_file_id))
             node_id = cur.lastrowid
         else:
             sub_row = conn.execute("SELECT id FROM academic_nodes WHERE code = ? AND node_type = 'subject'", (subject.strip(),)).fetchone()
@@ -761,18 +865,18 @@ async def upload_assignment_pdf(
 
                 target_parent = target_row["id"] if target_row else sub_row["id"]
                 cur = conn.execute("""
-                    INSERT INTO academic_nodes (parent_id, title, node_type, code, file_path, total_pages, current_page, order_index, created_at)
-                    VALUES (?, ?, 'document', ?, ?, ?, 1, 0, ?)
-                """, (target_parent, title.strip(), subject.strip(), rel_file_path, total_pages, now_iso))
+                    INSERT INTO academic_nodes (parent_id, title, node_type, code, file_path, total_pages, current_page, order_index, created_at, telegram_file_id)
+                    VALUES (?, ?, 'document', ?, ?, ?, 1, 0, ?, ?)
+                """, (target_parent, title.strip(), subject.strip(), rel_file_path, total_pages, now_iso, tg_file_id))
                 node_id = cur.lastrowid
 
         conn.execute("UPDATE assignment_sessions SET is_active = 0")
         cur = conn.execute(
             """
-            INSERT INTO assignment_sessions (title, subject, source_type, total_pages, current_page, created_at, last_accessed, is_active, pdf_file_path, node_id)
-            VALUES (?, ?, 'pdf_upload', ?, 1, ?, ?, 1, ?, ?)
+            INSERT INTO assignment_sessions (title, subject, source_type, total_pages, current_page, created_at, last_accessed, is_active, pdf_file_path, node_id, telegram_file_id)
+            VALUES (?, ?, 'pdf_upload', ?, 1, ?, ?, 1, ?, ?, ?)
             """,
-            (title.strip(), subject.strip(), total_pages, now_iso, now_iso, rel_file_path, node_id),
+            (title.strip(), subject.strip(), total_pages, now_iso, now_iso, rel_file_path, node_id, tg_file_id),
         )
         session_id = cur.lastrowid
 
@@ -786,7 +890,7 @@ async def upload_assignment_pdf(
                 (session_id, idx, text.strip(), now_iso),
             )
         conn.commit()
-        return {"session_id": session_id, "node_id": node_id, "total_pages": total_pages}
+        return {"session_id": session_id, "node_id": node_id, "total_pages": total_pages, "telegram_synced": bool(tg_file_id)}
     finally:
         conn.close()
 
@@ -1251,6 +1355,183 @@ def update_task_status_api(task_id: int, data: dict):
         return {"status": "updated"}
     finally:
         conn.close()
+
+
+# -----------------------------------------------------------------------------
+# API Endpoints: Telegram Unlimited Cloud Storage Vault
+# -----------------------------------------------------------------------------
+@app.get("/api/telegram/status")
+def get_telegram_status_api():
+    token, chat_id = _tg_creds()
+    configured = bool(token and chat_id)
+    bot_info = None
+    if token:
+        try:
+            r = requests.get(f"https://api.telegram.org/bot{token}/getMe", timeout=5).json()
+            if r.get("ok"):
+                bot_info = {
+                    "username": r["result"].get("username"),
+                    "first_name": r["result"].get("first_name"),
+                }
+        except Exception:
+            pass
+
+    conn = get_db()
+    try:
+        total_synced = conn.execute("SELECT COUNT(*) FROM academic_nodes WHERE telegram_file_id IS NOT NULL AND telegram_file_id != '';").fetchone()[0]
+        total_docs = conn.execute("SELECT COUNT(*) FROM academic_nodes WHERE node_type = 'document';").fetchone()[0]
+    finally:
+        conn.close()
+
+    return {
+        "configured": configured,
+        "bot_info": bot_info,
+        "chat_id_masked": f"...{chat_id[-5:]}" if len(chat_id) > 5 else chat_id,
+        "total_synced": total_synced,
+        "total_docs": total_docs,
+    }
+
+
+@app.post("/api/telegram/detect-channel")
+def detect_telegram_channel_api(data: dict):
+    bot_token = data.get("bot_token", "").strip()
+    if not bot_token:
+        raise HTTPException(status_code=400, detail="Please paste your Bot Token first.")
+    try:
+        resp = requests.get(f"https://api.telegram.org/bot{bot_token}/getUpdates?limit=25", timeout=8).json()
+        if not resp.get("ok"):
+            raise HTTPException(status_code=400, detail=f"Invalid Bot Token: {resp.get('description', 'Error')}")
+
+        found_chats = {}
+        for upd in resp.get("result", []):
+            for key in ("channel_post", "edited_channel_post", "my_chat_member", "message"):
+                obj = upd.get(key)
+                if obj and obj.get("chat"):
+                    c = obj["chat"]
+                    cid = str(c["id"])
+                    if cid not in found_chats:
+                        found_chats[cid] = {
+                            "chat_id": cid,
+                            "title": c.get("title") or c.get("username") or c.get("first_name") or "Channel",
+                            "type": c.get("type", "channel"),
+                        }
+        return {"channels": list(found_chats.values())}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to query Telegram updates: {str(e)}")
+
+
+@app.post("/api/telegram/configure")
+def configure_telegram_api(data: dict):
+    global TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+    bot_token = data.get("bot_token", "").strip()
+    chat_id = data.get("chat_id", "").strip()
+
+    if not bot_token or not chat_id:
+        raise HTTPException(status_code=400, detail="Bot Token and Channel Chat ID are both required.")
+
+    try:
+        r = requests.get(f"https://api.telegram.org/bot{bot_token}/getMe", timeout=6).json()
+        if not r.get("ok"):
+            raise HTTPException(status_code=400, detail=f"Invalid Bot Token: {r.get('description', 'Unauthorized')}")
+        bot_username = r["result"].get("username", "StudyBuddyBot")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to verify Bot Token: {str(e)}")
+
+    try:
+        t_msg = requests.post(
+            f"https://api.telegram.org/bot{bot_token}/sendMessage",
+            json={
+                "chat_id": chat_id,
+                "text": f"🚀 StudyBuddy Unlimited Cloud Vault Connected!\n🤖 Bot: @{bot_username}\n☁️ All your PDFs & Study Material will be safely backed up here.",
+            },
+            timeout=8,
+        ).json()
+        if not t_msg.get("ok"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot send to Chat ID ({t_msg.get('description', 'Access denied')}). Ensure the Bot is added as an Administrator in your channel!",
+            )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to send test message to channel: {str(e)}")
+
+    TELEGRAM_BOT_TOKEN = bot_token
+    TELEGRAM_CHAT_ID = chat_id
+    os.environ["TELEGRAM_BOT_TOKEN"] = bot_token
+    os.environ["TELEGRAM_CHAT_ID"] = chat_id
+
+    try:
+        env_lines = []
+        if os.path.exists(ENV_FILE):
+            with open(ENV_FILE, "r", encoding="utf-8") as f:
+                env_lines = f.readlines()
+
+        updated_token = False
+        updated_chat = False
+        new_lines = []
+        for line in env_lines:
+            if line.startswith("TELEGRAM_BOT_TOKEN="):
+                new_lines.append(f"TELEGRAM_BOT_TOKEN={bot_token}\n")
+                updated_token = True
+            elif line.startswith("TELEGRAM_CHAT_ID="):
+                new_lines.append(f"TELEGRAM_CHAT_ID={chat_id}\n")
+                updated_chat = True
+            else:
+                new_lines.append(line)
+        if not updated_token:
+            new_lines.append(f"\nTELEGRAM_BOT_TOKEN={bot_token}\n")
+        if not updated_chat:
+            new_lines.append(f"TELEGRAM_CHAT_ID={chat_id}\n")
+
+        with open(ENV_FILE, "w", encoding="utf-8") as f:
+            f.writelines(new_lines)
+    except Exception as err:
+        print("Warning: could not write Telegram creds to .env:", err)
+
+    return {
+        "status": "success",
+        "bot_username": bot_username,
+        "message": f"Connected to @{bot_username} and Channel {chat_id}!",
+    }
+
+
+@app.post("/api/telegram/sync-all")
+def sync_all_pdfs_to_telegram_api():
+    if not is_telegram_configured():
+        raise HTTPException(status_code=400, detail="Telegram Cloud Vault is not configured yet.")
+
+    conn = get_db()
+    synced_count = 0
+    try:
+        nodes = conn.execute("SELECT id, title, code, file_path, telegram_file_id FROM academic_nodes WHERE node_type = 'document';").fetchall()
+        for node in nodes:
+            if node["telegram_file_id"]:
+                continue
+            file_path = node["file_path"]
+            if not file_path:
+                continue
+            full_path = file_path if os.path.isabs(file_path) else os.path.join(os.path.dirname(os.path.abspath(__file__)), file_path)
+            if not os.path.exists(full_path):
+                continue
+            with open(full_path, "rb") as f:
+                bytes_data = f.read()
+            filename = os.path.basename(full_path)
+            caption = f"📘 StudyBuddy Auto-Backup\n📄 {node['title']} ({node['code'] or 'Academic'})"
+            tg_id = upload_pdf_to_telegram(bytes_data, filename, caption)
+            if tg_id:
+                conn.execute("UPDATE academic_nodes SET telegram_file_id = ? WHERE id = ?", (tg_id, node["id"]))
+                conn.execute("UPDATE assignment_sessions SET telegram_file_id = ? WHERE node_id = ?", (tg_id, node["id"]))
+                synced_count += 1
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {"status": "success", "synced_count": synced_count}
 
 
 # Mount Static Frontend

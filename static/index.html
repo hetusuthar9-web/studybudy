@@ -188,6 +188,15 @@
 
     <!-- Sidebar Footer -->
     <div class="p-3 border-t border-zinc-800/80 bg-zinc-950/40">
+      <!-- Telegram Unlimited Cloud Vault Pill -->
+      <div onclick="openTelegramModal()" class="cursor-pointer flex items-center justify-between text-xs p-2 rounded-lg bg-zinc-900/90 hover:bg-zinc-850 border border-zinc-800 hover:border-sky-500/50 transition mb-2 group" title="Connect Telegram Private Channel for Unlimited Free PDF Storage">
+        <span class="flex items-center gap-1.5 text-zinc-300 group-hover:text-sky-300 font-medium">
+          <span id="tg-vault-dot" class="w-2 h-2 rounded-full bg-zinc-500"></span>
+          <span id="tg-vault-label">☁️ Telegram Vault</span>
+        </span>
+        <span id="tg-vault-badge" class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 group-hover:text-sky-300">Setup</span>
+      </div>
+
       <div class="flex items-center justify-between text-xs mb-2">
         <span class="flex items-center gap-1.5 text-emerald-400 font-medium">
           <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
@@ -195,7 +204,7 @@
         </span>
         <button onclick="toggleKeyModal()" class="text-zinc-500 hover:text-zinc-300 text-[11px] underline">Key</button>
       </div>
-      <div class="text-[11px] text-zinc-500 font-mono">IST Indian Edition • 100% Offline DB</div>
+      <div class="text-[11px] text-zinc-500 font-mono">IST Indian Edition • Cloud Ready</div>
     </div>
   </aside>
 
@@ -226,6 +235,12 @@
 
       <!-- Countdown Pill, Eye Care & Quick Mission Trigger -->
       <div class="flex items-center gap-2.5">
+        <!-- Telegram Cloud Vault Status Button -->
+        <button onclick="openTelegramModal()" id="hud-telegram-btn" title="Telegram Unlimited Cloud Vault (Zero Data Loss)" class="hidden xl:flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-850 border border-zinc-750 hover:border-sky-500/40 px-2.5 py-1.5 rounded-lg text-xs text-sky-400 transition shadow-sm">
+          <span>☁️</span>
+          <span id="hud-telegram-label" class="font-mono text-[11px]">Cloud Vault</span>
+        </button>
+
         <!-- Eye-Care Comfort Studio Trigger -->
         <button onclick="toggleEyeCareModal()" id="hud-eyecare-btn" title="Eye-Care Comfort Studio (Anti-Glare PDF, Blue-Light Shield, 20-20-20)" class="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-850 border border-zinc-750 hover:border-amber-500/40 px-2.5 py-1.5 rounded-lg text-xs text-amber-300 transition shadow-sm">
           <span id="hud-eyecare-icon">👁️</span>
@@ -1899,6 +1914,86 @@
           </div>
           <button onclick="closeEnhancePageModal()" class="px-3 py-1.5 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-zinc-300 text-xs font-semibold border border-zinc-750 transition">
             Close
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       TELEGRAM UNLIMITED CLOUD STORAGE VAULT MODAL
+       ======================================================================== -->
+  <div id="modal-telegram" class="fixed inset-0 z-[85] hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target === this) closeTelegramModal()">
+    <div class="w-full max-w-lg glass-card rounded-2xl border border-sky-500/40 shadow-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-zinc-800 pb-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/40 flex items-center justify-center text-lg">☁️</div>
+          <div>
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <span>Telegram Unlimited Cloud Vault</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">Free Forever</span>
+            </h3>
+            <p class="text-[11px] text-zinc-400">Store unlimited PDFs securely in your Private Telegram Channel (Zero cloud wipes!)</p>
+          </div>
+        </div>
+        <button onclick="closeTelegramModal()" class="text-zinc-400 hover:text-white p-1.5 rounded-lg hover:bg-zinc-800 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Status Card -->
+      <div id="tg-modal-status-card" class="p-3 rounded-xl bg-zinc-950/80 border border-zinc-800 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span id="tg-modal-status-dot" class="w-2.5 h-2.5 rounded-full bg-zinc-500"></span>
+          <div>
+            <div id="tg-modal-status-title" class="text-xs font-bold text-zinc-200">Not Connected Yet</div>
+            <div id="tg-modal-status-sub" class="text-[11px] text-zinc-400">Enter your Bot Token &amp; Channel ID below</div>
+          </div>
+        </div>
+        <div id="tg-modal-sync-badge" class="text-[11px] font-mono px-2 py-1 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">
+          0 / 0 Synced
+        </div>
+      </div>
+
+      <!-- Quick Guide Accordion / Info -->
+      <div class="p-3 rounded-xl bg-sky-950/20 border border-sky-500/25 text-[11px] text-zinc-300 space-y-1">
+        <div class="font-bold text-sky-300">⚡ 1-Minute Setup Guide:</div>
+        <div>1. Search <code class="text-sky-200 bg-zinc-900 px-1 rounded">@BotFather</code> on Telegram &rarr; send <code class="text-sky-200 bg-zinc-900 px-1 rounded">/newbot</code> &rarr; copy <b>Bot Token</b>.</div>
+        <div>2. Open your <b>Private Channel</b> &rarr; Add your Bot as <b>Administrator</b>.</div>
+        <div>3. Send any message (e.g. "hi") inside your channel, then click <b>Auto-Detect Channel ID</b> below!</div>
+      </div>
+
+      <!-- Form Inputs -->
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-zinc-300 mb-1">1. Telegram Bot Token (from @BotFather)</label>
+          <div class="flex gap-2">
+            <input type="text" id="input-tg-token" placeholder="e.g. 7123456789:AAF_your_bot_token_here" class="flex-1 bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-sky-500">
+            <button onclick="detectTelegramChannel()" id="btn-tg-detect" class="px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-sky-300 text-xs font-semibold whitespace-nowrap transition">
+              🔍 Auto-Detect ID
+            </button>
+          </div>
+        </div>
+
+        <div id="tg-detected-list" class="hidden space-y-1 p-2 rounded-lg bg-zinc-950 border border-sky-500/30"></div>
+
+        <div>
+          <label class="block text-xs font-semibold text-zinc-300 mb-1">2. Private Channel Chat ID</label>
+          <input type="text" id="input-tg-chat-id" placeholder="e.g. -1002345678901" class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-sky-500">
+        </div>
+      </div>
+
+      <div id="tg-modal-feedback" class="hidden text-xs p-2.5 rounded-lg"></div>
+
+      <!-- Actions -->
+      <div class="flex items-center justify-between pt-2 border-t border-zinc-800 gap-2 flex-wrap">
+        <button onclick="syncAllToTelegram()" id="btn-tg-sync-all" class="px-3 py-2 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-emerald-300 text-xs font-semibold border border-emerald-500/30 transition flex items-center gap-1.5">
+          <span>🔄 Sync All PDFs Now</span>
+        </button>
+        <div class="flex items-center gap-2">
+          <button onclick="closeTelegramModal()" class="px-3 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-xs font-semibold border border-zinc-800 transition">Cancel</button>
+          <button onclick="saveTelegramConfig()" id="btn-tg-connect" class="px-4 py-2 rounded-lg bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-xs font-bold shadow-md transition">
+            🚀 Connect &amp; Test Vault
           </button>
         </div>
       </div>

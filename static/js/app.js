@@ -45,6 +45,7 @@ document.addEventListener('DOMContentLoaded', () => {
   updateAudioUI();
   if (typeof loadEyeCarePrefs === 'function') loadEyeCarePrefs();
   if (typeof setupPdfZoomInteractions === 'function') setupPdfZoomInteractions();
+  if (typeof loadTelegramStatus === 'function') loadTelegramStatus();
   renderFormulaLive();
   updateClock();
   setInterval(updateClock, 60000);
@@ -3727,6 +3728,167 @@ function insertEnhancedTranscriptionToNotes() {
     }
   }
 }
+
+// ----------------------------------------------------------------------------
+// Telegram Unlimited Cloud Storage Vault
+// ----------------------------------------------------------------------------
+async function loadTelegramStatus() {
+  try {
+    const resp = await fetch('/api/telegram/status');
+    if (!resp.ok) return;
+    const data = await resp.json();
+
+    const dot = document.getElementById('tg-vault-dot');
+    const badge = document.getElementById('tg-vault-badge');
+    const hudLabel = document.getElementById('hud-telegram-label');
+
+    const modalDot = document.getElementById('tg-modal-status-dot');
+    const modalTitle = document.getElementById('tg-modal-status-title');
+    const modalSub = document.getElementById('tg-modal-status-sub');
+    const modalSyncBadge = document.getElementById('tg-modal-sync-badge');
+
+    if (data.configured) {
+      const botUser = data.bot_info && data.bot_info.username ? `@${data.bot_info.username}` : 'Bot Active';
+      if (dot) { dot.classList.remove('bg-zinc-500'); dot.classList.add('bg-emerald-400'); }
+      if (badge) { badge.textContent = `${data.total_synced}/${data.total_docs} Synced`; badge.classList.add('text-emerald-300'); }
+      if (hudLabel) hudLabel.textContent = `Vault (${data.total_synced}/${data.total_docs})`;
+
+      if (modalDot) { modalDot.classList.remove('bg-zinc-500'); modalDot.classList.add('bg-emerald-400'); }
+      if (modalTitle) modalTitle.textContent = `Connected (${botUser})`;
+      if (modalSub) modalSub.textContent = `Channel ID: ${data.chat_id_masked} • Auto-backup active`;
+      if (modalSyncBadge) modalSyncBadge.textContent = `${data.total_synced} / ${data.total_docs} PDFs Synced`;
+    } else {
+      if (dot) { dot.classList.remove('bg-emerald-400'); dot.classList.add('bg-zinc-500'); }
+      if (badge) { badge.textContent = 'Setup'; badge.classList.remove('text-emerald-300'); }
+      if (hudLabel) hudLabel.textContent = 'Cloud Vault';
+
+      if (modalDot) { modalDot.classList.remove('bg-emerald-400'); modalDot.classList.add('bg-zinc-500'); }
+      if (modalTitle) modalTitle.textContent = 'Not Connected Yet';
+      if (modalSub) modalSub.textContent = 'Paste your Bot Token & Channel Chat ID below';
+      if (modalSyncBadge) modalSyncBadge.textContent = `0 / ${data.total_docs || 0} Synced`;
+    }
+  } catch (err) {
+    console.warn('Telegram status fetch failed:', err);
+  }
+}
+
+function openTelegramModal() {
+  const modal = document.getElementById('modal-telegram');
+  if (modal) {
+    modal.classList.remove('hidden');
+    loadTelegramStatus();
+    if (window.lucide) lucide.createIcons();
+  }
+}
+
+function closeTelegramModal() {
+  const modal = document.getElementById('modal-telegram');
+  if (modal) modal.classList.add('hidden');
+}
+
+function showTelegramFeedback(msg, isError = false) {
+  const box = document.getElementById('tg-modal-feedback');
+  if (!box) return;
+  box.textContent = msg;
+  box.className = isError
+    ? 'text-xs p-2.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-200'
+    : 'text-xs p-2.5 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-emerald-200';
+  box.classList.remove('hidden');
+}
+
+async function detectTelegramChannel() {
+  const token = document.getElementById('input-tg-token')?.value.trim();
+  if (!token) {
+    showTelegramFeedback('Please paste your Bot Token first!', true);
+    return;
+  }
+  const btn = document.getElementById('btn-tg-detect');
+  const origText = btn ? btn.textContent : '';
+  if (btn) btn.textContent = 'Searching...';
+
+  try {
+    const resp = await fetch('/api/telegram/detect-channel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bot_token: token })
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Detection failed');
+
+    const listBox = document.getElementById('tg-detected-list');
+    if (data.channels && data.channels.length > 0) {
+      if (listBox) {
+        listBox.innerHTML = '<div class="text-[10px] text-sky-300 font-bold mb-1">Detected Channels (Click to select):</div>' +
+          data.channels.map(ch => `
+            <button onclick="document.getElementById('input-tg-chat-id').value='${ch.chat_id}'; showTelegramFeedback('Selected channel: ${ch.title} (${ch.chat_id})')" class="w-full text-left px-2.5 py-1.5 rounded bg-zinc-900 hover:bg-sky-900/40 border border-zinc-800 text-xs flex items-center justify-between transition">
+              <span class="text-white font-semibold">${ch.title} <span class="text-zinc-500 text-[10px]">(${ch.type})</span></span>
+              <span class="font-mono text-sky-300 text-[11px]">${ch.chat_id}</span>
+            </button>
+          `).join('');
+        listBox.classList.remove('hidden');
+      }
+      if (data.channels.length === 1) {
+        document.getElementById('input-tg-chat-id').value = data.channels[0].chat_id;
+      }
+      showTelegramFeedback(`Found ${data.channels.length} channel(s)! Click Connect & Test below.`);
+    } else {
+      showTelegramFeedback('No recent messages seen! Send "hi" inside your Private Channel (with the bot as Admin) and click Auto-Detect again.', true);
+    }
+  } catch (err) {
+    showTelegramFeedback(err.message || 'Auto-detect error', true);
+  } finally {
+    if (btn) btn.textContent = origText;
+  }
+}
+
+async function saveTelegramConfig() {
+  const token = document.getElementById('input-tg-token')?.value.trim();
+  const chatId = document.getElementById('input-tg-chat-id')?.value.trim();
+  if (!token || !chatId) {
+    showTelegramFeedback('Both Bot Token and Channel Chat ID are required.', true);
+    return;
+  }
+  const btn = document.getElementById('btn-tg-connect');
+  const orig = btn ? btn.innerHTML : '';
+  if (btn) btn.textContent = 'Testing & Connecting...';
+
+  try {
+    const resp = await fetch('/api/telegram/configure', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bot_token: token, chat_id: chatId })
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Configuration failed');
+
+    showTelegramFeedback(`✅ ${data.message} Check your Telegram channel for the confirmation message!`);
+    await loadTelegramStatus();
+  } catch (err) {
+    showTelegramFeedback(err.message, true);
+  } finally {
+    if (btn) btn.innerHTML = orig;
+  }
+}
+
+async function syncAllToTelegram() {
+  const btn = document.getElementById('btn-tg-sync-all');
+  const orig = btn ? btn.innerHTML : '';
+  if (btn) btn.textContent = 'Uploading PDFs...';
+
+  try {
+    const resp = await fetch('/api/telegram/sync-all', { method: 'POST' });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Sync failed');
+
+    showTelegramFeedback(`✅ Synced ${data.synced_count} document(s) to your Telegram Vault!`);
+    await loadTelegramStatus();
+  } catch (err) {
+    showTelegramFeedback(err.message, true);
+  } finally {
+    if (btn) btn.innerHTML = orig;
+  }
+}
+
 
 function listenEnhancedTranscription() {
   const pageNum = lastEnhancedPageNum || currentPageNumber;
