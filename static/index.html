@@ -3,7 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0d0f12">
   <title>StudyBuddy — Engineering Academic OS</title>
+  <link rel="icon" type="image/png" href="/img/favicon.png">
+  <link rel="apple-touch-icon" href="/img/icon-192.png">
+  <link rel="manifest" href="/manifest.json">
   
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -122,9 +126,7 @@
       <!-- Brand Header -->
       <div class="h-16 flex items-center justify-between px-5 border-b border-zinc-800/80">
         <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400 font-bold">
-            🎓
-          </div>
+          <img src="/img/logo.png" alt="StudyBuddy Logo" class="w-9 h-9 rounded-xl border border-indigo-500/40 shadow-md object-cover shrink-0">
           <div>
             <div class="text-sm font-bold tracking-tight text-white flex items-center gap-1.5">
               StudyBuddy
@@ -219,6 +221,7 @@
         <button onclick="toggleMobileSidebar()" id="btn-mobile-sidebar" class="md:hidden p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition" title="Toggle Navigation Menu">
           <i data-lucide="menu" class="w-4 h-4"></i>
         </button>
+        <img src="/img/logo.png" alt="StudyBuddy" class="w-7 h-7 rounded-lg border border-indigo-500/40 object-cover md:hidden shrink-0">
         <div class="flex items-center gap-2 bg-indigo-500/10 border border-indigo-500/25 px-2.5 py-1 rounded-full text-indigo-300 text-xs font-mono font-bold tracking-wider">
           <span class="w-2 h-2 rounded-full bg-indigo-500 radar-pulse"></span>
           <span>IST EXAM RADAR</span>
