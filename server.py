@@ -1379,7 +1379,7 @@ def get_telegram_status_api():
     conn = get_db()
     try:
         total_synced = conn.execute("SELECT COUNT(*) FROM academic_nodes WHERE telegram_file_id IS NOT NULL AND telegram_file_id != '';").fetchone()[0]
-        total_docs = conn.execute("SELECT COUNT(*) FROM academic_nodes WHERE node_type = 'document';").fetchone()[0]
+        total_docs = conn.execute("SELECT COUNT(*) FROM academic_nodes WHERE node_type = 'document' AND file_path IS NOT NULL AND file_path != '';").fetchone()[0]
     finally:
         conn.close()
 
