@@ -657,53 +657,43 @@
         </div>
 
         <!-- Ingestion Modal (Hidden by Default) -->
+        <!-- Modal: Upload PDF into Course Tree (Supports Custom Folders + Telegram Auto-Sync) -->
         <div id="modal-upload-tree" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
           <div class="glass-card rounded-2xl max-w-lg w-full p-6 border border-zinc-700 shadow-2xl space-y-4">
             <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
               <div class="flex items-center gap-2">
-                <i data-lucide="file-up" class="w-5 h-5 text-indigo-400"></i>
-                <h3 class="text-base font-bold text-white">Upload Assignment to SEM 3 Course Tree</h3>
+                <i data-lucide="file-up" class="w-5 h-5 text-emerald-400"></i>
+                <h3 class="text-base font-bold text-white">Upload PDF to Folder</h3>
               </div>
               <button onclick="toggleUploadModal()" class="text-zinc-400 hover:text-white p-1">✕</button>
             </div>
 
             <div class="space-y-3 text-xs">
               <div>
-                <label class="block text-zinc-400 font-semibold mb-1">Target Subject (6 Subjects)</label>
-                <select id="upload-subject-select" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
-                  <option value="P&S">P&S — Probability & Statistics</option>
-                  <option value="DS">DS — Data Structures</option>
-                  <option value="DF">DF — Digital Fundamentals</option>
-                  <option value="DBMS">DBMS — Database Management Systems</option>
-                  <option value="PCE" selected>PCE — Professional Communication & Ethics</option>
-                  <option value="IC">IC — Indian Constitution</option>
+                <label class="block text-zinc-400 font-semibold mb-1">Target Folder (SEM 3 Course Tree)</label>
+                <select id="upload-folder-select" onchange="syncSubjectFromFolderSelect()" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500 font-sans">
+                  <option value="">-- Loading folders... --</option>
                 </select>
+                <input type="hidden" id="upload-subject-select" value="PCE">
               </div>
 
               <div>
-                <label class="block text-zinc-400 font-semibold mb-1">Category</label>
-                <select id="upload-category-select" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
-                  <option value="Solutions">Assignments &rarr; Solutions</option>
-                  <option value="Papers">Assignments &rarr; Papers (Question Papers)</option>
-                  <option value="Notes">Study Material &rarr; Lecture Notes</option>
-                  <option value="PYQs">Study Material &rarr; Question Bank & PYQs</option>
-                </select>
-              </div>
-
-              <div>
-                <label class="block text-zinc-400 font-semibold mb-1">Assignment / Document Title</label>
-                <input type="text" id="upload-doc-title" placeholder="e.g. PCE Paper Solutions (GTU + Mid)" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
+                <label class="block text-zinc-400 font-semibold mb-1">Document Title</label>
+                <input type="text" id="upload-doc-title" placeholder="e.g. P&S Practical 1 to 5 (Optional - defaults to file name)" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
               </div>
 
               <div>
                 <label class="block text-zinc-400 font-semibold mb-1">Select PDF File</label>
-                <input type="file" id="upload-doc-file" accept=".pdf" class="w-full text-xs text-zinc-400 file:mr-2 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500">
+                <input type="file" id="upload-doc-file" accept=".pdf" class="w-full text-xs text-zinc-400 file:mr-2 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500">
               </div>
             </div>
 
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
-              <button onclick="toggleUploadModal()" class="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300">Cancel</button>
-              <button onclick="submitTreePdfUpload()" id="btn-submit-upload" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">Upload & Render 1:1 Canvas</button>
+            <div class="flex items-center justify-between pt-3 border-t border-zinc-800 gap-2">
+              <span class="text-[11px] text-sky-300/90 flex items-center gap-1">☁️ Auto-saves to Telegram Vault</span>
+              <div class="flex items-center gap-2">
+                <button onclick="toggleUploadModal()" class="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300">Cancel</button>
+                <button onclick="submitTreePdfUpload()" id="btn-submit-upload" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">Upload &amp; Render 1:1 Canvas</button>
+              </div>
             </div>
           </div>
         </div>

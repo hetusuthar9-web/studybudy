@@ -1335,6 +1335,7 @@ async function loadCourseTree() {
   try {
     const res = await fetch('/api/tree');
     const data = await res.json();
+    window.cachedCourseTree = data.tree || [];
     if (!data.tree || data.tree.length === 0) {
       container.innerHTML = '<div class="text-zinc-500 p-3 text-center">No tree nodes initialized</div>';
       return;
@@ -1422,9 +1423,22 @@ function renderTreeBranch(nodes, parentEl, depth) {
       rightDiv.innerHTML = `<span class="text-[9px] font-mono text-indigo-300 bg-indigo-500/20 px-1 py-0.5 rounded border border-indigo-500/30">P${node.current_page || 1}/${node.total_pages}</span>`;
     }
 
-    // Hover action buttons (subtly visible by default, 100% on hover)
+    // Hover action buttons (clearly visible by default, 100% on hover)
     const actionsSpan = document.createElement('span');
-    actionsSpan.className = 'opacity-30 group-hover:opacity-100 flex items-center gap-1 transition-opacity ml-1';
+    actionsSpan.className = 'opacity-65 group-hover:opacity-100 flex items-center gap-0.5 transition-opacity ml-1';
+
+    // 0. Upload PDF directly into this folder
+    if (!isDoc && node.node_type !== 'semester') {
+      const upBtn = document.createElement('button');
+      upBtn.title = `Upload PDF into "${node.title}"`;
+      upBtn.className = 'p-1 text-emerald-400/80 hover:text-emerald-300 rounded hover:bg-zinc-700/80 transition';
+      upBtn.innerHTML = '<i data-lucide="file-up" class="w-3 h-3"></i>';
+      upBtn.onclick = (e) => {
+        e.stopPropagation();
+        openUploadInFolderModal(node.id, node.title, node.code || '');
+      };
+      actionsSpan.appendChild(upBtn);
+    }
 
     // 1. Add Subfolder (for any folder)
     if (!isDoc) {
@@ -1725,37 +1739,106 @@ function savePageExplicitly() {
 }
 
 // ----------------------------------------------------------------------------
-// Ingestion & Tree PDF Upload Modal
+// Ingestion & Tree PDF Upload Modal (Supports Any Custom Folder)
 // ----------------------------------------------------------------------------
-function toggleUploadModal() {
+function populateUploadFolderDropdown(preselectNodeId = null) {
+  const select = document.getElementById('upload-folder-select');
+  if (!select) return;
+
+  const tree = window.cachedCourseTree || [];
+  const options = [];
+
+  function walkFolders(nodes, pathParts) {
+    nodes.forEach(n => {
+      if (n.node_type === 'document') return;
+      if (n.node_type === 'semester') {
+        if (n.children) walkFolders(n.children, []);
+        return;
+      }
+      const labelPrefix = n.node_type === 'subject' && n.code ? `[${n.code}] ` : '';
+      const currentPath = [...pathParts, labelPrefix + n.title];
+      options.push({
+        id: n.id,
+        code: n.code || 'ACADEMIC',
+        label: currentPath.join(' ➔ ')
+      });
+      if (n.children) walkFolders(n.children, currentPath);
+    });
+  }
+
+  walkFolders(tree, []);
+
+  if (options.length === 0) {
+    select.innerHTML = '<option value="">Default Subject Folder</option>';
+    return;
+  }
+
+  select.innerHTML = options.map(opt =>
+    `<option value="${opt.id}" data-code="${opt.code}">${opt.label}</option>`
+  ).join('');
+
+  if (preselectNodeId) {
+    select.value = String(preselectNodeId);
+  }
+  syncSubjectFromFolderSelect();
+}
+
+function syncSubjectFromFolderSelect() {
+  const select = document.getElementById('upload-folder-select');
+  const subInput = document.getElementById('upload-subject-select');
+  if (!select || !subInput) return;
+  const opt = select.options[select.selectedIndex];
+  subInput.value = (opt && opt.dataset && opt.dataset.code) ? opt.dataset.code : 'PCE';
+}
+
+function toggleUploadModal(preselectNodeId = null) {
   const modal = document.getElementById('modal-upload-tree');
-  if (modal) modal.classList.toggle('hidden');
+  if (!modal) return;
+  const willOpen = modal.classList.contains('hidden');
+  if (willOpen) {
+    populateUploadFolderDropdown(preselectNodeId);
+    const titleInput = document.getElementById('upload-doc-title');
+    const fileInput = document.getElementById('upload-doc-file');
+    if (titleInput) titleInput.value = '';
+    if (fileInput) fileInput.value = '';
+  }
+  modal.classList.toggle('hidden');
+  if (willOpen && window.lucide) lucide.createIcons();
+}
+
+function openUploadInFolderModal(nodeId, folderTitle, subjectCode) {
+  const modal = document.getElementById('modal-upload-tree');
+  if (!modal) return;
+  modal.classList.add('hidden'); // ensure clean open
+  toggleUploadModal(nodeId);
 }
 
 async function submitTreePdfUpload() {
-  const subject = document.getElementById('upload-subject-select').value;
-  const title = document.getElementById('upload-doc-title').value.trim();
+  const folderSelect = document.getElementById('upload-folder-select');
+  const parentNodeId = folderSelect ? folderSelect.value : '';
+  const subject = (document.getElementById('upload-subject-select')?.value || 'PCE').trim();
+  const title = (document.getElementById('upload-doc-title')?.value || '').trim();
   const fileInput = document.getElementById('upload-doc-file');
   const btn = document.getElementById('btn-submit-upload');
 
-  if (!fileInput.files || fileInput.files.length === 0) {
+  if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
     alert('Please choose a PDF file.');
     return;
   }
 
-  const finalTitle = title || fileInput.files[0].name.replace('.pdf', '');
-  const categoryEl = document.getElementById('upload-category-select');
-  const category = categoryEl ? categoryEl.value : 'Solutions';
+  const finalTitle = title || fileInput.files[0].name.replace(/\.pdf$/i, '');
 
   const formData = new FormData();
   formData.append('title', finalTitle);
   formData.append('subject', subject);
-  formData.append('category', category);
+  if (parentNodeId) {
+    formData.append('parent_node_id', parentNodeId);
+  }
   formData.append('file', fileInput.files[0]);
 
   if (btn) {
     btn.disabled = true;
-    btn.textContent = 'Uploading & Rendering...';
+    btn.textContent = 'Uploading & Syncing...';
   }
 
   try {
@@ -1764,22 +1847,31 @@ async function submitTreePdfUpload() {
       body: formData
     });
     if (!res.ok) throw new Error('Upload failed');
+    const upData = await res.json();
     toggleUploadModal();
-    // Auto-expand uploaded subject
-    const treeRes = await fetch('/api/tree');
-    const treeData = await treeRes.json();
-    if (treeData && treeData.tree && treeData.tree[0] && treeData.tree[0].children) {
-      const matchSub = treeData.tree[0].children.find(s => s.code === subject);
-      if (matchSub) {
-        treeExpandedNodes.add(matchSub.id);
-        if (matchSub.children) {
-          matchSub.children.forEach(c => treeExpandedNodes.add(c.id));
+
+    // Auto-expand the target folder and its ancestors
+    if (parentNodeId) {
+      const targetIdNum = parseInt(parentNodeId, 10);
+      treeExpandedNodes.add(targetIdNum);
+      const expandAncestors = (nodes, targetId) => {
+        for (const n of nodes) {
+          if (n.id === targetId) return true;
+          if (n.children && expandAncestors(n.children, targetId)) {
+            treeExpandedNodes.add(n.id);
+            return true;
+          }
         }
-      }
+        return false;
+      };
+      if (window.cachedCourseTree) expandAncestors(window.cachedCourseTree, targetIdNum);
     }
+
     await loadCourseTree();
     await loadActiveWorkspace(1);
-    alert('✅ Upload complete! 1:1 Visual PDF Page is now loaded.');
+    if (typeof loadTelegramStatus === 'function') loadTelegramStatus();
+    const tgNote = upData.telegram_synced ? ' (Backed up to Telegram Vault ☁️)' : '';
+    alert(`✅ Upload complete!${tgNote}`);
   } catch (e) {
     alert('Error uploading PDF: ' + e);
   } finally {
