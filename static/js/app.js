@@ -91,9 +91,20 @@ function switchTab(tabId) {
     activeBtn.classList.add('bg-indigo-600/15', 'text-white', 'border-l-2', 'border-indigo-500');
   }
 
-  // Close mobile sidebar on navigation
+  // Close mobile sidebar on navigation & sync mobile bottom nav
   if (window.innerWidth < 768) {
     toggleMobileSidebar(false);
+  }
+  document.querySelectorAll('.mob-nav-btn').forEach(btn => {
+    if (btn.id && btn.id.startsWith('mob-nav-')) {
+      btn.classList.remove('text-indigo-400');
+      btn.classList.add('text-zinc-400');
+    }
+  });
+  const activeMobBtn = document.getElementById(`mob-nav-${tabId}`);
+  if (activeMobBtn) {
+    activeMobBtn.classList.remove('text-zinc-400');
+    activeMobBtn.classList.add('text-indigo-400');
   }
 
   // Re-render icons if needed
@@ -103,6 +114,50 @@ function switchTab(tabId) {
     loadCourseTree();
     loadActiveWorkspace();
   }
+}
+
+// Mobile Workspace Tab Switcher (PDF Page / Notes & AI / Folders)
+function switchMobileWsPane(paneName) {
+  const cols = {
+    pdf: document.getElementById('col-pdf-canvas'),
+    notes: document.getElementById('col-solution-studio'),
+    tree: document.getElementById('col-course-tree')
+  };
+  const btns = {
+    pdf: document.getElementById('mob-ws-btn-pdf'),
+    notes: document.getElementById('mob-ws-btn-notes'),
+    tree: document.getElementById('mob-ws-btn-tree')
+  };
+
+  Object.keys(cols).forEach(k => {
+    const el = cols[k];
+    const btn = btns[k];
+    if (el) {
+      if (k === paneName) {
+        el.classList.remove('hidden');
+        el.classList.add('flex');
+      } else {
+        el.classList.add('hidden');
+        el.classList.remove('flex');
+      }
+      // Keep desktop lg:flex intact
+      if (!el.classList.contains('lg:flex')) el.classList.add('lg:flex');
+    }
+    if (btn) {
+      if (k === paneName) {
+        btn.classList.add('bg-indigo-600', 'text-white', 'font-bold', 'shadow-sm');
+        btn.classList.remove('text-zinc-400', 'font-semibold');
+      } else {
+        btn.classList.remove('bg-indigo-600', 'text-white', 'font-bold', 'shadow-sm');
+        btn.classList.add('text-zinc-400', 'font-semibold');
+      }
+    }
+  });
+
+  if (paneName === 'pdf' && isAutoFit && currentPdfUrl) {
+    setTimeout(() => renderVisualPdfPage(currentPdfUrl, currentPageNumber), 50);
+  }
+  if (window.lucide) lucide.createIcons();
 }
 
 // ----------------------------------------------------------------------------
@@ -482,6 +537,43 @@ function setupPdfZoomInteractions() {
       }
     });
   }
+
+  // Two-finger Mobile Touch Pinch-to-Zoom
+  const attachTouchPinch = (wrapper, isFs) => {
+    if (!wrapper) return;
+    let initialDist = 0;
+    let pinchCooldown = false;
+    const getDist = (touches) => {
+      const dx = touches[0].clientX - touches[1].clientX;
+      const dy = touches[0].clientY - touches[1].clientY;
+      return Math.hypot(dx, dy);
+    };
+    wrapper.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        initialDist = getDist(e.touches);
+      }
+    }, { passive: true });
+    wrapper.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2 && initialDist > 0) {
+        e.preventDefault();
+        const curDist = getDist(e.touches);
+        const diff = curDist - initialDist;
+        if (!pinchCooldown && Math.abs(diff) > 28) {
+          pinchCooldown = true;
+          const delta = diff > 0 ? 0.15 : -0.15;
+          if (isFs) changeFullscreenZoom(delta);
+          else changeZoom(delta);
+          initialDist = curDist;
+          setTimeout(() => { pinchCooldown = false; }, 140);
+        }
+      }
+    }, { passive: false });
+    wrapper.addEventListener('touchend', (e) => {
+      if (e.touches.length < 2) initialDist = 0;
+    }, { passive: true });
+  };
+  attachTouchPinch(wsWrapper, false);
+  attachTouchPinch(fsWrapper, true);
 }
 
 // Auto-adjust fit scale on browser window resize
@@ -1647,6 +1739,9 @@ async function selectTreeDoc(nodeId) {
     const res = await fetch(`/api/tree/select/${nodeId}`, { method: 'POST' });
     const data = await res.json();
     if (data.status === 'selected') {
+      if (window.innerWidth < 1024 && typeof switchMobileWsPane === 'function') {
+        switchMobileWsPane('pdf');
+      }
       await loadActiveWorkspace(data.current_page || 1);
       await loadCourseTree();
     }

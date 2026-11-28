@@ -215,19 +215,19 @@
        ========================================================================= -->
   <div class="flex-1 flex flex-col h-screen overflow-hidden">
     
-    <!-- Top Telemetry HUD Bar (Fixed, Crisp, Perfectly Aligned) -->
-    <header class="h-16 border-b border-zinc-800 bg-[#0d0f12]/90 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between shrink-0 z-10">
-      <div class="flex items-center gap-2 sm:gap-4">
-        <button onclick="toggleMobileSidebar()" id="btn-mobile-sidebar" class="md:hidden p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition" title="Toggle Navigation Menu">
+    <!-- Top Telemetry HUD Bar (Fixed, Crisp, Mobile-Responsive) -->
+    <header class="h-14 sm:h-16 border-b border-zinc-800 bg-[#0d0f12]/90 backdrop-blur-md px-2.5 sm:px-6 flex items-center justify-between shrink-0 z-10 gap-2">
+      <div class="flex items-center gap-2 sm:gap-4 min-w-0">
+        <button onclick="toggleMobileSidebar()" id="btn-mobile-sidebar" class="md:hidden p-1.5 sm:p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition shrink-0" title="Toggle Navigation Menu">
           <i data-lucide="menu" class="w-4 h-4"></i>
         </button>
         <img src="/img/logo.png" alt="StudyBuddy" class="w-7 h-7 rounded-lg border border-indigo-500/40 object-cover md:hidden shrink-0">
-        <div class="flex items-center gap-2 bg-indigo-500/10 border border-indigo-500/25 px-2.5 py-1 rounded-full text-indigo-300 text-xs font-mono font-bold tracking-wider">
+        <div class="hidden sm:flex items-center gap-2 bg-indigo-500/10 border border-indigo-500/25 px-2.5 py-1 rounded-full text-indigo-300 text-xs font-mono font-bold tracking-wider shrink-0">
           <span class="w-2 h-2 rounded-full bg-indigo-500 radar-pulse"></span>
           <span>IST EXAM RADAR</span>
         </div>
         
-        <div class="hidden md:flex items-center gap-2 text-xs">
+        <div class="hidden lg:flex items-center gap-2 text-xs truncate">
           <span id="hud-subject" class="font-bold text-white uppercase tracking-wide">DBMS (CS301)</span>
           <span class="text-zinc-500">•</span>
           <span id="hud-exam-title" class="text-zinc-400">End-Sem University Exam</span>
@@ -237,7 +237,7 @@
       </div>
 
       <!-- Countdown Pill, Eye Care & Quick Mission Trigger -->
-      <div class="flex items-center gap-2.5">
+      <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
         <!-- Telegram Cloud Vault Status Button -->
         <button onclick="openTelegramModal()" id="hud-telegram-btn" title="Telegram Unlimited Cloud Vault (Zero Data Loss)" class="hidden xl:flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-850 border border-zinc-750 hover:border-sky-500/40 px-2.5 py-1.5 rounded-lg text-xs text-sky-400 transition shadow-sm">
           <span>☁️</span>
@@ -245,13 +245,13 @@
         </button>
 
         <!-- Eye-Care Comfort Studio Trigger -->
-        <button onclick="toggleEyeCareModal()" id="hud-eyecare-btn" title="Eye-Care Comfort Studio (Anti-Glare PDF, Blue-Light Shield, 20-20-20)" class="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-850 border border-zinc-750 hover:border-amber-500/40 px-2.5 py-1.5 rounded-lg text-xs text-amber-300 transition shadow-sm">
+        <button onclick="toggleEyeCareModal()" id="hud-eyecare-btn" title="Eye-Care Comfort Studio (Anti-Glare PDF, Blue-Light Shield, 20-20-20)" class="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-850 border border-zinc-750 hover:border-amber-500/40 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs text-amber-300 transition shadow-sm">
           <span id="hud-eyecare-icon">👁️</span>
           <span id="hud-eyecare-label" class="font-mono text-[11px] hidden sm:inline">Eye Care</span>
         </button>
 
         <!-- Persistent Ambient Focus Audio Pill -->
-        <div id="hud-audio-pill" onclick="switchTab('focus')" class="cursor-pointer hidden sm:flex items-center gap-2 bg-zinc-900 hover:bg-zinc-850 border border-zinc-750 px-2.5 py-1.5 rounded-lg text-xs transition group" title="Ambient Focus Studio (Click to configure soundscape)">
+        <div id="hud-audio-pill" onclick="switchTab('focus')" class="cursor-pointer hidden md:flex items-center gap-2 bg-zinc-900 hover:bg-zinc-850 border border-zinc-750 px-2.5 py-1.5 rounded-lg text-xs transition group" title="Ambient Focus Studio (Click to configure soundscape)">
           <span id="hud-audio-icon" class="text-sm">🎧</span>
           <span id="hud-audio-label" class="font-mono text-zinc-400 group-hover:text-zinc-200 text-[11px]">Ambient: Off</span>
           <button onclick="event.stopPropagation(); toggleMasterAudio()" id="hud-audio-btn" class="text-zinc-400 hover:text-white p-0.5 rounded transition" title="Toggle Soundscape">
@@ -259,21 +259,22 @@
           </button>
         </div>
 
-        <div class="flex items-center gap-2 bg-zinc-900 border border-zinc-750 px-3 py-1.5 rounded-lg">
-          <span id="hud-days-pill" class="font-mono font-extrabold text-sm text-indigo-400">⏳ 14 DAYS LEFT</span>
-          <span class="text-zinc-600">|</span>
-          <span id="hud-effective-days" class="text-xs text-zinc-400 font-medium">11d focused study (3 offs)</span>
+        <div class="flex items-center gap-1.5 sm:gap-2 bg-zinc-900 border border-zinc-750 px-2 sm:px-3 py-1.5 rounded-lg whitespace-nowrap">
+          <span id="hud-days-pill" class="font-mono font-extrabold text-xs sm:text-sm text-indigo-400">⏳ 14 DAYS LEFT</span>
+          <span class="hidden sm:inline text-zinc-600">|</span>
+          <span id="hud-effective-days" class="hidden sm:inline text-xs text-zinc-400 font-medium">11d focused study (3 offs)</span>
         </div>
 
-        <button onclick="toggleStrategyModal()" class="flex items-center gap-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg border border-indigo-400/30 transition-all shadow-md">
+        <button onclick="toggleStrategyModal()" class="flex items-center gap-1 sm:gap-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white text-xs font-semibold px-2.5 sm:px-3 py-1.5 rounded-lg border border-indigo-400/30 transition-all shadow-md whitespace-nowrap">
           <i data-lucide="zap" class="w-3.5 h-3.5"></i>
-          <span>2-Hr Mission</span>
+          <span class="sm:hidden">Mission</span>
+          <span class="hidden sm:inline">2-Hr Mission</span>
         </button>
       </div>
     </header>
 
     <!-- Scrollable Content Screen -->
-    <main class="flex-1 overflow-y-auto custom-scroll p-6">
+    <main class="flex-1 overflow-y-auto custom-scroll p-3 sm:p-6 pb-20 md:pb-6">
 
       <!-- ===================================================================
            TAB 1: DASHBOARD
@@ -372,32 +373,34 @@
            =================================================================== -->
       <section id="tab-workspace" class="tab-pane hidden max-w-7xl mx-auto space-y-4">
         <!-- Top Assignment Header -->
-        <div class="glass-card rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
+        <div class="glass-card rounded-xl p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+          <div class="min-w-0">
             <div class="flex items-center gap-2">
-              <span id="ws-subject-pill" class="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2.5 py-0.5 rounded font-mono font-bold">PCE</span>
-              <h2 id="ws-title" class="text-lg font-bold text-white tracking-tight">Assignment Title</h2>
+              <span id="ws-subject-pill" class="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 sm:px-2.5 py-0.5 rounded font-mono font-bold shrink-0">PCE</span>
+              <h2 id="ws-title" class="text-base sm:text-lg font-bold text-white tracking-tight truncate">Assignment Title</h2>
             </div>
-            <div class="text-xs text-zinc-400 mt-1 flex items-center gap-3">
+            <div class="text-[11px] sm:text-xs text-zinc-400 mt-1 flex flex-wrap items-center gap-2 sm:gap-3">
               <span>Active: <b id="ws-page-indicator" class="text-indigo-400 font-mono">Page 6 of 55</b></span>
-              <span>•</span>
+              <span class="hidden sm:inline">•</span>
               <span class="text-emerald-400 flex items-center gap-1">
                 <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
-                <span>Auto-saved to SQLite (Safe across reboots)</span>
+                <span class="hidden sm:inline">Auto-saved to SQLite (Safe across reboots)</span>
+                <span class="sm:hidden">Cloud Synced</span>
               </span>
             </div>
           </div>
 
           <!-- Page Navigation & Zoom Stepper -->
-          <div class="flex items-center gap-2.5">
+          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
             <!-- Take Screenshot Snip Button -->
-            <button onclick="startSnipTool()" title="Snip a question or diagram directly from the PDF" class="flex items-center gap-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold border border-indigo-400/40 shadow-sm transition">
+            <button onclick="startSnipTool()" title="Snip a question or diagram directly from the PDF" class="flex items-center gap-1 sm:gap-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold border border-indigo-400/40 shadow-sm transition">
               <i data-lucide="camera" class="w-3.5 h-3.5"></i>
-              <span>Take Screenshot</span>
+              <span class="sm:hidden">Snip</span>
+              <span class="hidden sm:inline">Take Screenshot</span>
             </button>
 
-            <!-- Wide Split Mode Toggle -->
-            <button onclick="toggleWideMode()" id="btn-toggle-wide" title="Toggle Wide Split (Hide/Show Course Tree)" class="flex items-center gap-1.5 bg-zinc-950 hover:bg-zinc-850 text-zinc-300 hover:text-white px-2.5 py-1 rounded-lg text-xs font-semibold border border-zinc-800 transition">
+            <!-- Wide Split Mode Toggle (Desktop only) -->
+            <button onclick="toggleWideMode()" id="btn-toggle-wide" title="Toggle Wide Split (Hide/Show Course Tree)" class="hidden lg:flex items-center gap-1.5 bg-zinc-950 hover:bg-zinc-850 text-zinc-300 hover:text-white px-2.5 py-1 rounded-lg text-xs font-semibold border border-zinc-800 transition">
               <i data-lucide="columns" class="w-3.5 h-3.5 text-indigo-400"></i>
               <span id="btn-wide-text">Wide Split</span>
             </button>
@@ -405,32 +408,48 @@
             <!-- Zoom Controls -->
             <div class="flex items-center bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
               <button onclick="changeZoom(-0.15)" title="Zoom Out" class="px-2 py-1 text-xs text-zinc-400 hover:text-white rounded hover:bg-zinc-800 transition">-</button>
-              <span id="ws-zoom-label" class="text-xs font-mono px-2 text-zinc-300">125%</span>
+              <span id="ws-zoom-label" class="text-[11px] sm:text-xs font-mono px-1.5 sm:px-2 text-zinc-300">125%</span>
               <button onclick="changeZoom(0.15)" title="Zoom In" class="px-2 py-1 text-xs text-zinc-400 hover:text-white rounded hover:bg-zinc-800 transition">+</button>
               <button onclick="resetZoom()" title="Fit Width" class="px-2 py-1 text-[10px] font-semibold text-zinc-400 hover:text-white rounded hover:bg-zinc-800 border-l border-zinc-800 transition">Fit</button>
             </div>
 
             <!-- Page Stepper -->
-            <div class="flex items-center gap-1.5">
-              <button onclick="navigatePage(-1)" id="btn-prev-page" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition">
-                &larr; Prev
+            <div class="flex items-center gap-1 sm:gap-1.5">
+              <button onclick="navigatePage(-1)" id="btn-prev-page" class="px-2 sm:px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition">
+                &larr; <span class="hidden sm:inline">Prev</span>
               </button>
-              <div class="flex items-center gap-1 bg-zinc-950 px-2.5 py-1 rounded-lg border border-zinc-800">
-                <span class="text-xs text-zinc-500">Page</span>
-                <input type="number" id="input-jump-page" min="1" max="55" value="6" onchange="jumpToPage(this.value)" class="w-12 bg-transparent text-center font-mono text-xs font-bold text-indigo-400 focus:outline-none">
+              <div class="flex items-center gap-1 bg-zinc-950 px-2 sm:px-2.5 py-1 rounded-lg border border-zinc-800">
+                <span class="hidden sm:inline text-xs text-zinc-500">Page</span>
+                <input type="number" id="input-jump-page" min="1" max="55" value="6" onchange="jumpToPage(this.value)" class="w-9 sm:w-12 bg-transparent text-center font-mono text-xs font-bold text-indigo-400 focus:outline-none">
                 <span id="ws-total-pages-label" class="text-xs text-zinc-500 font-mono">/ 55</span>
               </div>
-              <button onclick="navigatePage(1)" id="btn-next-page" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition">
-                Next &rarr;
+              <button onclick="navigatePage(1)" id="btn-next-page" class="px-2 sm:px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition">
+                <span class="hidden sm:inline">Next</span> &rarr;
               </button>
             </div>
           </div>
         </div>
 
+        <!-- Mobile Workspace Pane Switcher (PDF / Notes / Folders with + Upload) -->
+        <div id="mobile-ws-switcher" class="lg:hidden grid grid-cols-3 gap-1 bg-zinc-900/95 p-1 rounded-xl border border-zinc-800 shadow-lg">
+          <button onclick="switchMobileWsPane('pdf')" id="mob-ws-btn-pdf" class="py-2 px-2 rounded-lg text-xs font-bold bg-indigo-600 text-white transition flex items-center justify-center gap-1.5 shadow-sm">
+            <span>📄</span>
+            <span>PDF Page</span>
+          </button>
+          <button onclick="switchMobileWsPane('notes')" id="mob-ws-btn-notes" class="py-2 px-2 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white transition flex items-center justify-center gap-1.5">
+            <span>✏️</span>
+            <span>Notes &amp; AI</span>
+          </button>
+          <button onclick="switchMobileWsPane('tree')" id="mob-ws-btn-tree" class="py-2 px-2 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white transition flex items-center justify-center gap-1.5">
+            <span>📂</span>
+            <span>Folders</span>
+          </button>
+        </div>
+
         <!-- Main 3-Column Studio -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <!-- Column 1: Course Tree Sidebar (3 of 12 cols, desktop only for clean mobile flow) -->
-          <div id="col-course-tree" class="hidden lg:flex lg:col-span-3 glass-card rounded-xl p-3 flex-col h-[670px] transition-all duration-200">
+          <!-- Column 1: Course Tree Sidebar (3 of 12 cols on desktop, switchable on mobile) -->
+          <div id="col-course-tree" class="hidden lg:flex lg:col-span-3 glass-card rounded-xl p-3 flex-col h-[calc(100vh-290px)] min-h-[430px] lg:h-[670px] transition-all duration-200">
             <div class="flex items-center justify-between pb-2.5 border-b border-zinc-800 mb-2">
               <span class="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
                 <i data-lucide="folder-tree" class="w-4 h-4 text-indigo-400"></i>
@@ -461,25 +480,26 @@
           </div>
 
           <!-- Column 2: 1:1 Visual PDF Page Canvas (5 of 12 cols, expands in Wide Mode) -->
-          <div id="col-pdf-canvas" class="lg:col-span-5 glass-card rounded-xl p-3 flex flex-col h-[670px] transition-all duration-200">
-            <div class="flex items-center justify-between pb-2 border-b border-zinc-800 mb-2">
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                  <i data-lucide="file-check-2" class="w-4 h-4 text-indigo-400"></i>
-                  <span id="canvas-header-title">1:1 Physical PDF Page</span>
+          <div id="col-pdf-canvas" class="lg:col-span-5 glass-card rounded-xl p-2.5 sm:p-3 flex flex-col h-[calc(100vh-290px)] min-h-[450px] lg:h-[670px] transition-all duration-200">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-800 mb-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                  <i data-lucide="file-check-2" class="w-4 h-4 text-indigo-400 shrink-0"></i>
+                  <span id="canvas-header-title" class="truncate max-w-[110px] sm:max-w-none">PDF Page</span>
                 </span>
                 <!-- Active 4K Enhanced Badge on Canvas Header -->
                 <div id="ws-enhanced-indicator" class="hidden flex items-center gap-1.5 bg-violet-950/80 border border-violet-500/50 rounded-md px-2 py-0.5 text-[11px] text-violet-200">
                   <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                  <span id="ws-enhanced-label">✨ 4K AI Active</span>
-                  <button onclick="toggleOriginalVsEnhanced()" id="ws-btn-toggle-enhanced" class="text-amber-300 hover:text-white underline text-[10px] ml-1 font-mono">Original</button>
+                  <span id="ws-enhanced-label">✨ 4K AI</span>
+                  <button onclick="toggleOriginalVsEnhanced()" id="ws-btn-toggle-enhanced" class="text-amber-300 hover:text-white underline text-[10px] ml-1 font-mono">Orig</button>
                 </div>
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <!-- 4K AI Page Enhancer Button -->
-                <button onclick="openEnhancePageModal()" id="btn-ws-ai-enhance" title="Enhance this page or upcoming page in 4K AI Clarity" class="flex items-center gap-1.5 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white px-2.5 py-1 rounded-md text-xs font-bold border border-violet-400/40 shadow-sm transition">
-                  <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-300"></i>
-                  <span>✨ 4K AI Enhance</span>
+                <button onclick="openEnhancePageModal()" id="btn-ws-ai-enhance" title="Enhance this page or upcoming page in 4K AI Clarity" class="flex items-center gap-1 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white px-2 py-1 rounded-md text-[11px] sm:text-xs font-bold border border-violet-400/40 shadow-sm transition">
+                  <i data-lucide="sparkles" class="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300"></i>
+                  <span class="sm:hidden">4K AI</span>
+                  <span class="hidden sm:inline">✨ 4K AI Enhance</span>
                 </button>
 
                 <!-- Quick Eye-Comfort PDF Filter Bar -->
@@ -491,14 +511,14 @@
                 </div>
 
                 <!-- Text Sharpness HD Super-Sampling Cycler -->
-                <button onclick="cyclePdfSharpness()" id="ws-btn-sharpness" title="Toggle Text Sharpness (1.5x / 2.0x / 2.5x Ultra HD Super-Sampling)" class="flex items-center gap-1 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-indigo-500/50 text-indigo-300 text-[11px] font-mono font-semibold px-2 py-1 rounded-md transition shadow-sm">
+                <button onclick="cyclePdfSharpness()" id="ws-btn-sharpness" title="Toggle Text Sharpness (1.5x / 2.0x / 2.5x Ultra HD Super-Sampling)" class="flex items-center gap-1 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-indigo-500/50 text-indigo-300 text-[11px] font-mono font-semibold px-1.5 sm:px-2 py-1 rounded-md transition shadow-sm">
                   <span>💎</span>
-                  <span id="ws-label-sharpness">2.25x HD</span>
+                  <span id="ws-label-sharpness">2.25x</span>
                 </button>
 
-                <button onclick="openFullscreenPdf()" title="Open Fullscreen PDF (Cinema Mode)" class="flex items-center gap-1 bg-zinc-800 hover:bg-indigo-600 hover:text-white text-zinc-300 px-2.5 py-1 rounded-md text-xs font-semibold border border-zinc-700 hover:border-indigo-500 transition shadow-sm">
+                <button onclick="openFullscreenPdf()" title="Open Fullscreen PDF (Cinema Mode)" class="flex items-center gap-1 bg-zinc-800 hover:bg-indigo-600 hover:text-white text-zinc-300 px-2 py-1 rounded-md text-[11px] sm:text-xs font-semibold border border-zinc-700 hover:border-indigo-500 transition shadow-sm">
                   <i data-lucide="maximize-2" class="w-3.5 h-3.5 text-indigo-400"></i>
-                  <span>Fullscreen</span>
+                  <span class="hidden sm:inline">Fullscreen</span>
                 </button>
               </div>
             </div>
@@ -527,7 +547,7 @@
           </div>
 
           <!-- Column 3: Student Studio: Live Answer Pad & Gemini AI Doubt Solver -->
-          <div id="col-solution-studio" class="lg:col-span-4 glass-card rounded-xl p-3 flex flex-col h-[670px] transition-all duration-200">
+          <div id="col-solution-studio" class="hidden lg:flex lg:col-span-4 glass-card rounded-xl p-3 flex-col h-[calc(100vh-290px)] min-h-[450px] lg:h-[670px] transition-all duration-200">
             <!-- Dual Tab Switcher -->
             <div class="flex items-center justify-between pb-2 border-b border-zinc-800 mb-2 shrink-0">
               <div class="flex items-center gap-1 bg-zinc-950 p-0.5 rounded-lg border border-zinc-800">
@@ -1449,7 +1469,7 @@
     <!-- Main Body: PDF Viewport + Slide-out Live Answer Pad -->
     <div class="flex-1 flex overflow-hidden relative">
       <!-- Fullscreen PDF Canvas Scroll Area -->
-      <div id="fs-canvas-wrapper" class="flex-1 overflow-auto custom-scroll bg-zinc-950 p-4 relative">
+      <div id="fs-canvas-wrapper" class="flex-1 overflow-auto custom-scroll bg-zinc-950 p-1.5 sm:p-4 relative">
         <div id="fs-inner-box" class="min-w-full w-max flex flex-col items-start sm:items-center justify-start py-2 px-3">
           <canvas id="fs-page-canvas" class="shadow-2xl rounded border border-zinc-800 block m-auto cursor-zoom-in" title="Double click to toggle 160% zoom, Ctrl+Scroll to zoom"></canvas>
         </div>
@@ -1474,8 +1494,8 @@
         </div>
       </button>
 
-      <!-- Live Answer Pad & Gemini AI Doubt Solver (Fullscreen Sidebar) -->
-      <div id="fs-notes-panel" class="w-80 border-l border-zinc-800 bg-[#0d0f12] p-3 flex flex-col shrink-0 transition-all duration-200 hidden">
+      <!-- Live Answer Pad & Gemini AI Doubt Solver (Bottom Sheet on Mobile, Right Sidebar on Desktop) -->
+      <div id="fs-notes-panel" class="fixed inset-x-0 bottom-0 h-[62vh] w-full md:static md:h-auto md:w-80 border-t md:border-t-0 md:border-l border-zinc-800 bg-[#0d0f12] p-3 flex flex-col shrink-0 transition-all duration-200 z-40 rounded-t-2xl md:rounded-none shadow-2xl hidden">
         <!-- Dual Tab Switcher -->
         <div class="flex items-center justify-between pb-2 border-b border-zinc-800 mb-2 shrink-0">
           <div class="flex items-center gap-1 bg-zinc-950 p-0.5 rounded-lg border border-zinc-800">
@@ -2009,6 +2029,32 @@
       </div>
     </div>
   </div>
+
+  <!-- ========================================================================
+       MOBILE BOTTOM APP NAVIGATION BAR (Native Phone App Feel)
+       ======================================================================== -->
+  <nav id="mobile-bottom-nav" class="md:hidden fixed bottom-0 inset-x-0 h-14 bg-[#0d0f12]/95 backdrop-blur-md border-t border-zinc-800 grid grid-cols-5 z-30 select-none">
+    <button onclick="switchTab('dashboard')" id="mob-nav-dashboard" class="mob-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-indigo-400">
+      <i data-lucide="layout-grid" class="w-4 h-4"></i>
+      <span>Home</span>
+    </button>
+    <button onclick="switchTab('workspace')" id="mob-nav-workspace" class="mob-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-zinc-400 hover:text-white">
+      <i data-lucide="book-open" class="w-4 h-4"></i>
+      <span>Study</span>
+    </button>
+    <button onclick="switchTab('focus')" id="mob-nav-focus" class="mob-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-zinc-400 hover:text-white">
+      <i data-lucide="headphones" class="w-4 h-4"></i>
+      <span>Focus</span>
+    </button>
+    <button onclick="switchTab('ai-doubts')" id="mob-nav-ai-doubts" class="mob-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-zinc-400 hover:text-white">
+      <i data-lucide="sparkles" class="w-4 h-4"></i>
+      <span>AI Doubt</span>
+    </button>
+    <button onclick="openTelegramModal()" class="mob-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-sky-400 hover:text-sky-300">
+      <span class="text-sm leading-none">☁️</span>
+      <span>Vault</span>
+    </button>
+  </nav>
 
   <!-- Client-Side App Logic -->
   <script src="/js/app.js"></script>
