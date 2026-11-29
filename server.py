@@ -899,6 +899,36 @@ def delete_tree_node(node_id: int):
         conn.close()
 
 
+@app.get("/api/tree/pdf-file/{node_id}")
+def stream_tree_node_pdf(node_id: int):
+    """Serve any Course Tree PDF directly by node_id (used by Reading Only Drive mode)."""
+    conn = get_db()
+    try:
+        node = conn.execute("SELECT file_path, telegram_file_id FROM academic_nodes WHERE id = ? AND node_type = 'document'", (node_id,)).fetchone()
+        if not node:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+        file_path = node["file_path"]
+        tg_file_id = node["telegram_file_id"]
+        if file_path:
+            abs_path = file_path if os.path.isabs(file_path) else os.path.join(os.path.dirname(os.path.abspath(__file__)), file_path)
+            if os.path.exists(abs_path):
+                return FileResponse(abs_path, media_type="application/pdf", headers={"Accept-Ranges": "bytes"})
+
+        if tg_file_id:
+            target_disk = (
+                file_path if (file_path and os.path.isabs(file_path))
+                else os.path.join(os.path.dirname(os.path.abspath(__file__)), file_path) if file_path
+                else os.path.join(UPLOADS_CACHE_DIR, f"node_{node_id}.pdf")
+            )
+            if download_telegram_asset_to_disk(tg_file_id, target_disk):
+                return FileResponse(target_disk, media_type="application/pdf", headers={"Accept-Ranges": "bytes"})
+
+        raise HTTPException(status_code=404, detail="PDF not found on disk or Telegram Cloud Vault")
+    finally:
+        conn.close()
+
+
 @app.post("/api/tree/select/{node_id}")
 def select_tree_document(node_id: int):
     conn = get_db()

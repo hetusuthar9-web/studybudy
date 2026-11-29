@@ -4564,3 +4564,500 @@ function listenEnhancedTranscription() {
   updateSunoButtonsUI();
   speakNextSunoChunk();
 }
+
+// ----------------------------------------------------------------------------
+// DEDICATED "READING ONLY" WINDOW (iPhone Files / Google Drive Style + Fullscreen Scroll Reader)
+// ----------------------------------------------------------------------------
+let roNavStack = [];
+let roViewStyle = 'grid'; // 'grid' | 'list'
+let roPdfDoc = null;
+let roPdfUrl = null;
+let roActiveNodeId = null;
+let roTotalPages = 1;
+let roCurrentPage = 1;
+let roZoomScale = 1.0;
+let roIsAutoFit = true;
+let roScrollObserver = null;
+let roScrollTimer = null;
+let roIsProgScroll = false;
+let roPinchInitBound = false;
+
+async function openReadingOnlyMode() {
+  if (window.innerWidth < 768 && typeof toggleMobileSidebar === 'function') {
+    toggleMobileSidebar(false);
+  }
+  const modal = document.getElementById('modal-reading-only');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+
+  document.getElementById('ro-drive-view')?.classList.remove('hidden');
+  document.getElementById('ro-reader-view')?.classList.add('hidden');
+
+  if (!window.cachedCourseTree || window.cachedCourseTree.length === 0) {
+    try {
+      const res = await fetch('/api/tree');
+      const data = await res.json();
+      window.cachedCourseTree = data.tree || [];
+    } catch (e) {
+      console.error('Reading Only tree fetch error:', e);
+    }
+  }
+
+  // Start inside SEM 3 root so user immediately sees subjects/folders like Google Drive
+  const rootTree = window.cachedCourseTree || [];
+  if (roNavStack.length === 0 && rootTree.length > 0) {
+    roNavStack = [{ id: rootTree[0].id, title: rootTree[0].title || 'Drive', children: rootTree[0].children || [] }];
+  }
+  const searchInp = document.getElementById('ro-search-input');
+  if (searchInp) searchInp.value = '';
+
+  renderReadingOnlyDrive();
+  if (window.lucide) lucide.createIcons();
+}
+
+function closeReadingOnlyMode() {
+  closeReadingOnlyPdf(false);
+  const modal = document.getElementById('modal-reading-only');
+  if (modal) modal.classList.add('hidden');
+}
+
+function toggleRoViewStyle() {
+  roViewStyle = roViewStyle === 'grid' ? 'list' : 'grid';
+  const btn = document.getElementById('btn-ro-view-style');
+  if (btn) {
+    btn.innerHTML = roViewStyle === 'grid'
+      ? '<i data-lucide="layout-grid" class="w-4 h-4"></i>'
+      : '<i data-lucide="list" class="w-4 h-4"></i>';
+  }
+  renderReadingOnlyDrive();
+  if (window.lucide) lucide.createIcons();
+}
+
+function roGoBack() {
+  if (roNavStack.length > 1) {
+    roNavStack.pop();
+    renderReadingOnlyDrive();
+  }
+}
+
+function roNavigateBreadcrumb(index) {
+  if (index >= 0 && index < roNavStack.length) {
+    roNavStack = roNavStack.slice(0, index + 1);
+    renderReadingOnlyDrive();
+  }
+}
+
+function roOpenFolder(nodeId) {
+  const curFolder = roNavStack[roNavStack.length - 1];
+  const children = curFolder ? (curFolder.children || []) : (window.cachedCourseTree || []);
+  const target = children.find(n => n.id === nodeId) || _findTreeNodeById(window.cachedCourseTree || [], nodeId);
+  if (!target) return;
+  if (target.node_type === 'document') {
+    openReadingOnlyPdf(target);
+    return;
+  }
+  roNavStack.push({ id: target.id, title: target.title, children: target.children || [] });
+  const searchInp = document.getElementById('ro-search-input');
+  if (searchInp) searchInp.value = '';
+  renderReadingOnlyDrive();
+}
+
+function _findTreeNodeById(nodes, targetId) {
+  for (const n of nodes) {
+    if (n.id === targetId) return n;
+    if (n.children) {
+      const found = _findTreeNodeById(n.children, targetId);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function _collectAllRoSearchMatches(nodes, query, out = []) {
+  for (const n of nodes) {
+    if (n.node_type !== 'semester' && n.title.toLowerCase().includes(query)) {
+      out.push(n);
+    }
+    if (n.children) _collectAllRoSearchMatches(n.children, query, out);
+  }
+  return out;
+}
+
+function renderReadingOnlyDrive() {
+  const grid = document.getElementById('ro-drive-grid');
+  const bc = document.getElementById('ro-breadcrumbs');
+  const backBtn = document.getElementById('btn-ro-back');
+  const searchVal = (document.getElementById('ro-search-input')?.value || '').trim().toLowerCase();
+  if (!grid || !bc) return;
+
+  if (backBtn) {
+    backBtn.classList.toggle('hidden', roNavStack.length <= 1 || Boolean(searchVal));
+  }
+
+  // Breadcrumbs (iPhone Files / Google Drive style)
+  if (searchVal) {
+    bc.innerHTML = `<span class="text-emerald-400 font-semibold">🔍 Search results for "${searchVal}"</span>`;
+  } else {
+    bc.innerHTML = roNavStack.map((item, idx) => {
+      const isLast = idx === roNavStack.length - 1;
+      const sep = idx > 0 ? '<span class="text-zinc-600">/</span>' : '';
+      return `${sep}<button onclick="roNavigateBreadcrumb(${idx})" class="px-1.5 py-0.5 rounded hover:bg-zinc-800 whitespace-nowrap transition ${isLast ? 'text-white font-bold bg-zinc-900 border border-zinc-800' : 'text-zinc-400 hover:text-emerald-300'}">${idx === 0 ? '📂 ' : ''}${item.title}</button>`;
+    }).join(' ');
+  }
+
+  const curFolder = roNavStack[roNavStack.length - 1];
+  let items = searchVal
+    ? _collectAllRoSearchMatches(window.cachedCourseTree || [], searchVal)
+    : (curFolder ? (curFolder.children || []) : []);
+
+  // Sort: Folders first, then PDFs
+  items = [...items].sort((a, b) => {
+    const aDoc = a.node_type === 'document' ? 1 : 0;
+    const bDoc = b.node_type === 'document' ? 1 : 0;
+    return aDoc - bDoc;
+  });
+
+  if (roViewStyle === 'list') {
+    grid.className = 'max-w-4xl mx-auto flex flex-col gap-2';
+  } else {
+    grid.className = 'max-w-5xl mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3';
+  }
+
+  if (items.length === 0) {
+    grid.innerHTML = `
+      <div class="col-span-full py-16 text-center space-y-2">
+        <div class="text-4xl">📭</div>
+        <div class="text-sm font-semibold text-zinc-300">${searchVal ? 'No matching folders or PDFs found' : 'This folder is empty'}</div>
+        <div class="text-xs text-zinc-500">Upload PDFs inside Assignment Studio folders to read them here.</div>
+      </div>
+    `;
+    return;
+  }
+
+  const colors = {
+    'P&S': 'bg-purple-500/15 text-purple-300 border-purple-500/30',
+    'DS': 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    'DF': 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    'DBMS': 'bg-blue-500/15 text-blue-300 border-blue-500/30',
+    'PCE': 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+    'IC': 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+  };
+
+  grid.innerHTML = items.map(node => {
+    const isDoc = node.node_type === 'document';
+    const subCount = (node.children || []).length;
+    const badgeCls = colors[node.code] || 'bg-zinc-800 text-zinc-300 border-zinc-700';
+
+    if (roViewStyle === 'list') {
+      if (isDoc) {
+        return `
+          <button onclick="roOpenFolder(${node.id})" class="w-full p-3 rounded-xl bg-zinc-900/90 hover:bg-zinc-850 border border-zinc-800 hover:border-emerald-500/50 flex items-center justify-between gap-3 text-left transition active:scale-[0.99]">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-300 font-bold text-xs shrink-0">PDF</div>
+              <div class="min-w-0">
+                <div class="text-xs sm:text-sm font-bold text-white truncate">${node.title}</div>
+                <div class="text-[11px] text-zinc-400 font-mono">${node.code || 'DOC'} • ${node.total_pages || '?'} Pages</div>
+              </div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold shrink-0">Read &rarr;</span>
+          </button>
+        `;
+      }
+      return `
+        <button onclick="roOpenFolder(${node.id})" class="w-full p-3 rounded-xl bg-zinc-900/70 hover:bg-zinc-850 border border-zinc-800 hover:border-indigo-500/40 flex items-center justify-between gap-3 text-left transition active:scale-[0.99]">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-lg shrink-0">📁</div>
+            <div class="min-w-0">
+              <div class="text-xs sm:text-sm font-bold text-white truncate">${node.title}</div>
+              <div class="text-[11px] text-zinc-400">${node.code ? `<span class="font-mono">${node.code}</span> • ` : ''}${subCount} item${subCount === 1 ? '' : 's'}</div>
+            </div>
+          </div>
+          <span class="text-zinc-500 text-sm shrink-0">&rsaquo;</span>
+        </button>
+      `;
+    }
+
+    // Grid Card View (iPhone Files / Google Drive card style)
+    if (isDoc) {
+      return `
+        <button onclick="roOpenFolder(${node.id})" class="p-3.5 rounded-2xl bg-zinc-900/90 hover:bg-zinc-850 border border-zinc-800 hover:border-emerald-500/60 flex flex-col justify-between gap-3 text-left transition active:scale-[0.98] shadow-md group">
+          <div class="flex items-start justify-between gap-2">
+            <div class="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/35 flex items-center justify-center text-rose-300 font-extrabold text-xs">PDF</div>
+            ${node.code ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded border ${badgeCls}">${node.code}</span>` : ''}
+          </div>
+          <div class="space-y-1">
+            <div class="text-xs font-bold text-white line-clamp-2 group-hover:text-emerald-300 transition">${node.title}</div>
+            <div class="text-[10px] font-mono text-zinc-400">${node.total_pages || '?'} Pages • Tap to read</div>
+          </div>
+        </button>
+      `;
+    }
+    return `
+      <button onclick="roOpenFolder(${node.id})" class="p-3.5 rounded-2xl bg-zinc-900/70 hover:bg-zinc-850 border border-zinc-800 hover:border-indigo-500/50 flex flex-col justify-between gap-3 text-left transition active:scale-[0.98] shadow-sm group">
+        <div class="flex items-start justify-between gap-2">
+          <div class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-xl">📁</div>
+          ${node.code ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded border ${badgeCls}">${node.code}</span>` : ''}
+        </div>
+        <div class="space-y-0.5">
+          <div class="text-xs font-bold text-zinc-100 line-clamp-2 group-hover:text-white transition">${node.title}</div>
+          <div class="text-[10px] text-zinc-400 font-mono">${subCount} item${subCount === 1 ? '' : 's'}</div>
+        </div>
+      </button>
+    `;
+  }).join('');
+}
+
+async function openReadingOnlyPdf(node) {
+  if (!node || !node.file_path) {
+    alert('This item is text-only and has no PDF file attached.');
+    return;
+  }
+
+  document.getElementById('ro-drive-view')?.classList.add('hidden');
+  document.getElementById('ro-reader-view')?.classList.remove('hidden');
+
+  const titleEl = document.getElementById('ro-pdf-title');
+  if (titleEl) titleEl.textContent = node.title;
+
+  roActiveNodeId = node.id;
+  roPdfUrl = `/api/tree/pdf-file/${node.id}`;
+  roIsAutoFit = true;
+
+  const savedPage = parseInt(localStorage.getItem(`studybuddy_ro_pg_${node.id}`) || '', 10);
+  roCurrentPage = (!isNaN(savedPage) && savedPage >= 1) ? savedPage : (node.current_page || 1);
+
+  setupRoZoomInteractions();
+  await renderRoPdf(true);
+}
+
+function closeReadingOnlyPdf(returnToDrive = true) {
+  if (roScrollObserver) {
+    roScrollObserver.disconnect();
+    roScrollObserver = null;
+  }
+  const container = document.getElementById('ro-scroll-container');
+  if (container) {
+    container.innerHTML = '';
+    container.dataset.docUrl = '';
+  }
+  roPdfDoc = null;
+  roPdfUrl = null;
+  if (returnToDrive) {
+    document.getElementById('ro-reader-view')?.classList.add('hidden');
+    document.getElementById('ro-drive-view')?.classList.remove('hidden');
+  }
+}
+
+function setupRoZoomInteractions() {
+  if (roPinchInitBound) return;
+  const wrapper = document.getElementById('ro-canvas-wrapper');
+  if (!wrapper) return;
+  roPinchInitBound = true;
+
+  wrapper.addEventListener('wheel', (e) => {
+    if (e.ctrlKey) {
+      e.preventDefault();
+      changeRoZoom(e.deltaY < 0 ? 0.15 : -0.15);
+    }
+  }, { passive: false });
+
+  let initDist = 0;
+  let cooldown = false;
+  const getDist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  wrapper.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) initDist = getDist(e.touches);
+  }, { passive: true });
+  wrapper.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 2 && initDist > 0) {
+      e.preventDefault();
+      const d = getDist(e.touches) - initDist;
+      if (!cooldown && Math.abs(d) > 28) {
+        cooldown = true;
+        changeRoZoom(d > 0 ? 0.15 : -0.15);
+        initDist = getDist(e.touches);
+        setTimeout(() => { cooldown = false; }, 140);
+      }
+    }
+  }, { passive: false });
+  wrapper.addEventListener('touchend', (e) => {
+    if (e.touches.length < 2) initDist = 0;
+  }, { passive: true });
+}
+
+function changeRoZoom(delta) {
+  roIsAutoFit = false;
+  roZoomScale = Math.max(0.4, Math.min(3.5, roZoomScale + delta));
+  const lbl = document.getElementById('ro-zoom-label');
+  if (lbl) lbl.textContent = Math.round(roZoomScale * 100) + '%';
+  if (roPdfDoc) renderRoPdf(false);
+}
+
+function resetRoZoom() {
+  roIsAutoFit = true;
+  if (roPdfDoc) renderRoPdf(false);
+}
+
+async function renderRoPdf(isInitialLoad) {
+  const wrapper = document.getElementById('ro-canvas-wrapper');
+  const container = document.getElementById('ro-scroll-container');
+  const spinner = document.getElementById('ro-render-spinner');
+  if (!wrapper || !container || !window.pdfjsLib || !roPdfUrl) return;
+
+  if (spinner) spinner.classList.remove('hidden');
+  try {
+    if (isInitialLoad || !roPdfDoc) {
+      const loadingTask = pdfjsLib.getDocument({
+        url: roPdfUrl,
+        cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
+        cMapPacked: true,
+      });
+      roPdfDoc = await loadingTask.promise;
+    }
+
+    roTotalPages = roPdfDoc.numPages || 1;
+    if (roCurrentPage > roTotalPages) roCurrentPage = 1;
+    const badge = document.getElementById('ro-pdf-page-badge');
+    if (badge) badge.textContent = `Page ${roCurrentPage} / ${roTotalPages}`;
+
+    const samplePage = await roPdfDoc.getPage(roCurrentPage);
+    const unscaledVp = samplePage.getViewport({ scale: 1.0 });
+
+    if (roIsAutoFit && wrapper.clientWidth > 0) {
+      const availW = Math.max(260, wrapper.clientWidth - 20);
+      roZoomScale = Math.min(2.2, Math.max(0.4, availW / unscaledVp.width));
+      const lbl = document.getElementById('ro-zoom-label');
+      if (lbl) lbl.textContent = Math.round(roZoomScale * 100) + '%';
+    }
+
+    const estVp = samplePage.getViewport({ scale: roZoomScale });
+    const estW = Math.floor(estVp.width);
+    const estH = Math.floor(estVp.height);
+    const activeFilterMeta = EYE_PDF_FILTERS.find(f => f.id === eyeCareState.pdfFilter) || EYE_PDF_FILTERS[0];
+
+    if (roScrollObserver) { roScrollObserver.disconnect(); roScrollObserver = null; }
+
+    const slots = container.querySelectorAll('.pdf-page-slot');
+    if (slots.length !== roTotalPages || container.dataset.docUrl !== roPdfUrl) {
+      container.innerHTML = '';
+      container.dataset.docUrl = roPdfUrl;
+      for (let p = 1; p <= roTotalPages; p++) {
+        const slot = document.createElement('div');
+        slot.className = 'pdf-page-slot flex flex-col items-center gap-1';
+        slot.dataset.page = String(p);
+
+        const c = document.createElement('canvas');
+        c.className = `pdf-scroll-canvas shadow-2xl rounded border border-zinc-800 block m-auto cursor-zoom-in ${activeFilterMeta.cssClass}`;
+        c.style.width = `${estW}px`;
+        c.style.height = `${estH}px`;
+        c.addEventListener('dblclick', (e) => {
+          e.preventDefault();
+          if (roZoomScale >= 1.4) resetRoZoom();
+          else {
+            roIsAutoFit = false;
+            roZoomScale = 1.6;
+            const lbl = document.getElementById('ro-zoom-label');
+            if (lbl) lbl.textContent = '160%';
+            renderRoPdf(false);
+          }
+        });
+
+        const tag = document.createElement('div');
+        tag.className = 'text-[10px] font-mono text-zinc-500 px-2 py-0.5';
+        tag.textContent = `${p} / ${roTotalPages}`;
+
+        slot.appendChild(c);
+        slot.appendChild(tag);
+        container.appendChild(slot);
+      }
+    } else {
+      slots.forEach(slot => {
+        const c = slot.querySelector('canvas');
+        if (c) { c.style.width = `${estW}px`; c.style.height = `${estH}px`; }
+        delete slot.dataset.renderedKey;
+      });
+    }
+
+    roScrollObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          const pNum = parseInt(entry.target.dataset.page, 10);
+          renderRoPageSlot(entry.target, pNum);
+        }
+      });
+    }, { root: wrapper, rootMargin: '700px 0px', threshold: 0.01 });
+
+    container.querySelectorAll('.pdf-page-slot').forEach(s => roScrollObserver.observe(s));
+
+    if (!wrapper.dataset.roScrollBound) {
+      wrapper.dataset.roScrollBound = '1';
+      wrapper.addEventListener('scroll', () => {
+        if (roIsProgScroll) return;
+        clearTimeout(roScrollTimer);
+        roScrollTimer = setTimeout(() => {
+          const wRect = wrapper.getBoundingClientRect();
+          const midY = wRect.top + wRect.height * 0.35;
+          let bestPage = roCurrentPage;
+          let bestDist = Infinity;
+          container.querySelectorAll('.pdf-page-slot').forEach(slot => {
+            const r = slot.getBoundingClientRect();
+            const dist = Math.abs((r.top + r.height / 2) - midY);
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestPage = parseInt(slot.dataset.page, 10);
+            }
+          });
+          if (bestPage !== roCurrentPage) {
+            roCurrentPage = bestPage;
+            const b = document.getElementById('ro-pdf-page-badge');
+            if (b) b.textContent = `Page ${roCurrentPage} / ${roTotalPages}`;
+            if (roActiveNodeId) localStorage.setItem(`studybuddy_ro_pg_${roActiveNodeId}`, String(roCurrentPage));
+          }
+        }, 120);
+      }, { passive: true });
+    }
+
+    // Jump to saved/target page cleanly
+    const targetSlot = container.querySelector(`.pdf-page-slot[data-page="${roCurrentPage}"]`);
+    if (targetSlot) {
+      roIsProgScroll = true;
+      wrapper.scrollTo({ top: Math.max(0, targetSlot.offsetTop - 8), left: 0, behavior: 'auto' });
+      setTimeout(() => { roIsProgScroll = false; }, 120);
+      await renderRoPageSlot(targetSlot, roCurrentPage);
+    }
+  } catch (err) {
+    console.error('Reading Only PDF Error:', err);
+    alert('Could not open PDF: ' + (err.message || err));
+  } finally {
+    if (spinner) spinner.classList.add('hidden');
+  }
+}
+
+async function renderRoPageSlot(slotEl, pageNum) {
+  const canvas = slotEl.querySelector('canvas');
+  if (!canvas || !roPdfDoc || slotEl.dataset.rendering === '1') return;
+  const renderKey = `${roZoomScale.toFixed(3)}_${getPdfOutputScale()}`;
+  if (slotEl.dataset.renderedKey === renderKey) return;
+
+  slotEl.dataset.rendering = '1';
+  try {
+    const page = await roPdfDoc.getPage(pageNum);
+    const vp = page.getViewport({ scale: roZoomScale });
+    const outScale = getPdfOutputScale();
+    const ctx = canvas.getContext('2d');
+    canvas.width = Math.floor(vp.width * outScale);
+    canvas.height = Math.floor(vp.height * outScale);
+    canvas.style.width = Math.floor(vp.width) + 'px';
+    canvas.style.height = Math.floor(vp.height) + 'px';
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    await page.render({ canvasContext: ctx, viewport: vp, transform: [outScale, 0, 0, outScale, 0, 0] }).promise;
+    slotEl.dataset.renderedKey = renderKey;
+  } catch (err) {
+    if (!err || err.name !== 'RenderingCancelledException') {
+      console.warn(`RO page ${pageNum} render:`, err);
+    }
+  } finally {
+    delete slotEl.dataset.rendering;
+  }
+}

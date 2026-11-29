@@ -89,8 +89,24 @@
       border: 1px solid rgba(255, 255, 255, 0.07);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 16px rgba(0, 0, 0, 0.4);
     }
+    /* Rock-solid Mobile Stability (Prevents horizontal wobble/bounce while scrolling) */
+    html, body {
+      overscroll-behavior: none;
+      overflow-x: hidden;
+      max-width: 100vw;
+      touch-action: pan-y;
+      -webkit-tap-highlight-color: transparent;
+    }
+    main {
+      overscroll-behavior-y: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+    #pdf-canvas-wrapper, #fs-canvas-wrapper, #ro-canvas-wrapper {
+      overscroll-behavior: contain;
+      touch-action: pan-x pan-y;
+    }
     /* High-Definition Smooth Canvas Directives (Retina Vector Rendering, Zero Pixelation) */
-    #pdf-page-canvas, #fs-page-canvas {
+    #pdf-page-canvas, #fs-page-canvas, .pdf-scroll-canvas {
       image-rendering: auto;
       text-rendering: optimizeLegibility;
       -webkit-font-smoothing: antialiased;
@@ -113,7 +129,7 @@
     }
   </style>
 </head>
-<body class="h-screen flex overflow-hidden bg-zinc-950 text-zinc-100">
+<body class="h-[100dvh] flex overflow-hidden bg-zinc-950 text-zinc-100">
 
   <!-- Mobile Sidebar Backdrop Overlay -->
   <div id="mobile-sidebar-backdrop" onclick="toggleMobileSidebar(false)" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-35 hidden md:hidden"></div>
@@ -152,6 +168,14 @@
             <span>Assignment Studio</span>
           </div>
           <span id="badge-page-indicator" class="text-[10px] font-mono bg-indigo-500/20 text-indigo-300 px-1.5 py-0.5 rounded border border-indigo-500/30">P14/50</span>
+        </button>
+
+        <button onclick="openReadingOnlyMode()" id="nav-reading-only" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold text-emerald-300 hover:text-white hover:bg-emerald-500/15 border border-transparent hover:border-emerald-500/30 transition-all text-left">
+          <div class="flex items-center gap-3">
+            <i data-lucide="folder-open" class="w-4 h-4 text-emerald-400"></i>
+            <span>Reading Only</span>
+          </div>
+          <span class="text-[10px] font-mono bg-emerald-500/15 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/30">Drive</span>
         </button>
 
         <button onclick="switchTab('focus')" id="nav-focus" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all text-left">
@@ -213,7 +237,7 @@
   <!-- =========================================================================
        MAIN APPLICATION LAYOUT
        ========================================================================= -->
-  <div class="flex-1 flex flex-col h-screen overflow-hidden">
+  <div class="flex-1 flex flex-col h-[100dvh] overflow-hidden min-w-0">
     
     <!-- Top Telemetry HUD Bar (Fixed, Crisp, Mobile-Responsive) -->
     <header class="h-14 sm:h-16 border-b border-zinc-800 bg-[#0d0f12]/90 backdrop-blur-md px-2.5 sm:px-6 flex items-center justify-between shrink-0 z-10 gap-2">
@@ -2044,6 +2068,103 @@
   </div>
 
   <!-- ========================================================================
+       DEDICATED "READING ONLY" WINDOW (iPhone Files / Google Drive Style Explorer + Fullscreen Scroll PDF Reader)
+       ======================================================================== -->
+  <div id="modal-reading-only" class="fixed inset-0 z-[90] hidden bg-[#09090b] flex flex-col overflow-hidden select-none">
+    <!-- VIEW 1: Google Drive / iPhone Files Style Folder Explorer -->
+    <div id="ro-drive-view" class="flex-1 flex flex-col overflow-hidden">
+      <!-- Top Bar -->
+      <header class="h-14 border-b border-zinc-800 bg-[#0d0f12] px-3 sm:px-6 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <button onclick="roGoBack()" id="btn-ro-back" class="hidden px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-semibold flex items-center gap-1 transition shrink-0">
+            <span>&larr;</span>
+            <span class="hidden sm:inline">Back</span>
+          </button>
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-lg shrink-0">📂</span>
+            <div class="min-w-0">
+              <h2 class="text-sm font-bold text-white truncate">Reading Only Drive</h2>
+              <p class="text-[10px] text-emerald-400 font-mono truncate">Pure Distraction-Free Reader</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="toggleRoViewStyle()" id="btn-ro-view-style" title="Switch Grid / List View" class="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs transition">
+            <i data-lucide="layout-grid" class="w-4 h-4"></i>
+          </button>
+          <button onclick="closeReadingOnlyMode()" class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/35 text-xs font-bold transition flex items-center gap-1">
+            <span>✕</span>
+            <span>Cancel</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Breadcrumb & Search Bar -->
+      <div class="bg-zinc-950/90 border-b border-zinc-800/80 px-3 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+        <div id="ro-breadcrumbs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs font-medium text-zinc-400"></div>
+        <div class="relative w-full sm:w-64 shrink-0">
+          <input type="text" id="ro-search-input" oninput="renderReadingOnlyDrive()" placeholder="🔍 Search folders or PDFs..." class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+        </div>
+      </div>
+
+      <!-- Drive Files & Folders Grid / List -->
+      <div class="flex-1 overflow-y-auto custom-scroll p-3 sm:p-6">
+        <div id="ro-drive-grid" class="max-w-5xl mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3"></div>
+      </div>
+    </div>
+
+    <!-- VIEW 2: 100% Full-Screen Edge-to-Edge Continuous Scroll PDF Reader -->
+    <div id="ro-reader-view" class="hidden flex-1 flex flex-col overflow-hidden bg-zinc-950">
+      <!-- Minimal Top Bar with Prominent Top-Right Cancel Button -->
+      <header class="h-13 py-2 border-b border-zinc-800 bg-[#0d0f12]/95 backdrop-blur-md px-2.5 sm:px-4 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <button onclick="closeReadingOnlyPdf()" class="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs font-semibold shrink-0" title="Back to Folders">
+            &larr;
+          </button>
+          <div class="min-w-0">
+            <div id="ro-pdf-title" class="text-xs sm:text-sm font-bold text-white truncate">Document.pdf</div>
+            <div id="ro-pdf-page-badge" class="text-[10px] font-mono text-emerald-400">Page 1 / 1</div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <!-- Compact Zoom -->
+          <div class="flex items-center bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 text-[11px]">
+            <button onclick="changeRoZoom(-0.15)" class="px-1.5 py-1 text-zinc-400 hover:text-white">-</button>
+            <span id="ro-zoom-label" class="font-mono px-1 text-zinc-300">100%</span>
+            <button onclick="changeRoZoom(0.15)" class="px-1.5 py-1 text-zinc-400 hover:text-white">+</button>
+            <button onclick="resetRoZoom()" class="px-1.5 py-1 text-zinc-400 hover:text-white border-l border-zinc-800">Fit</button>
+          </div>
+
+          <!-- Eye Care Paper Toggle -->
+          <div class="hidden sm:flex items-center bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 text-[11px]">
+            <button onclick="setPdfEyeFilter('none')" id="ro-ef-none" class="px-1.5 py-0.5 rounded transition" title="White">☀️</button>
+            <button onclick="setPdfEyeFilter('warm')" id="ro-ef-warm" class="px-1.5 py-0.5 rounded transition" title="Warm">📜</button>
+            <button onclick="setPdfEyeFilter('dark')" id="ro-ef-dark" class="px-1.5 py-0.5 rounded transition" title="Dark">🌙</button>
+          </div>
+          <button onclick="cyclePdfEyeFilter()" class="sm:hidden p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs" title="Switch Light/Dark PDF">🌙</button>
+
+          <!-- Prominent Top-Right Cancel Button -->
+          <button onclick="closeReadingOnlyPdf()" id="btn-ro-close-pdf" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1">
+            <span>✕</span>
+            <span>Cancel</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Fullscreen Continuous Scroll Canvas Container -->
+      <div id="ro-canvas-wrapper" class="flex-1 overflow-auto custom-scroll bg-zinc-950 p-1.5 sm:p-4 relative">
+        <div id="ro-scroll-container" class="min-w-full w-max flex flex-col items-start sm:items-center gap-3 sm:gap-4 mx-auto"></div>
+        <div id="ro-render-spinner" class="absolute inset-0 bg-zinc-950/85 flex flex-col items-center justify-center gap-2 hidden">
+          <div class="w-7 h-7 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
+          <span class="text-xs text-zinc-300 font-mono">Opening PDF from Vault...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
        MOBILE BOTTOM APP NAVIGATION BAR (Native Phone App Feel)
        ======================================================================== -->
   <nav id="mobile-bottom-nav" class="md:hidden fixed bottom-0 inset-x-0 h-14 bg-[#0d0f12]/95 backdrop-blur-md border-t border-zinc-800 grid grid-cols-5 z-30 select-none">
@@ -2055,11 +2176,11 @@
       <i data-lucide="book-open" class="w-4 h-4"></i>
       <span>Study</span>
     </button>
-    <button onclick="switchTab('focus')" id="mob-nav-focus" class="mob-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-zinc-400 hover:text-white">
-      <i data-lucide="headphones" class="w-4 h-4"></i>
-      <span>Focus</span>
+    <button onclick="openReadingOnlyMode()" id="mob-nav-reading-only" class="mob-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-emerald-400 hover:text-emerald-300">
+      <i data-lucide="folder-open" class="w-4 h-4"></i>
+      <span>Read Only</span>
     </button>
-    <button onclick="switchTab('ai-doubts')" id="mob-nav-ai-doubts" class="mob-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-zinc-400 hover:text-white">
+    <button onclick="switchTab('ai-tutor')" id="mob-nav-ai-tutor" class="mob-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-zinc-400 hover:text-white">
       <i data-lucide="sparkles" class="w-4 h-4"></i>
       <span>AI Doubt</span>
     </button>
