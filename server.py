@@ -22,10 +22,13 @@ from zoneinfo import ZoneInfo
 from typing import Optional, List
 
 import requests
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from pypdf import PdfReader
@@ -39,8 +42,11 @@ from google import genai
 ENV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 load_dotenv(ENV_FILE, override=True)
 
+SERVER_START_TIME = time.time()
+
 app = FastAPI(title="StudyBuddy AOS API")
 
+app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -48,6 +54,31 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def performance_and_cache_middleware(request: Request, call_next):
+    t0 = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    response.headers["X-Response-Time-Ms"] = f"{elapsed_ms:.1f}"
+
+    path = request.url.path
+    if path.startswith("/img/") or path == "/manifest.json":
+        response.headers.setdefault("Cache-Control", "public, max-age=3600")
+    elif path.startswith("/js/") or path == "/":
+        response.headers.setdefault("Cache-Control", "no-cache")
+    elif "/pdf-file/" in path:
+        response.headers.setdefault("Cache-Control", "private, max-age=600")
+    return response
+
+
+# Persistent HTTP Connection Pool with Retries (Faster Telegram API + Zero TLS Handshake Overhead)
+_http = requests.Session()
+_retry_cfg = Retry(total=2, backoff_factor=0.4, status_forcelist=[429, 502, 503, 504], allowed_methods=["GET", "POST"])
+_adapter = HTTPAdapter(pool_connections=10, pool_maxsize=20, max_retries=_retry_cfg)
+_http.mount("https://", _adapter)
+_http.mount("http://", _adapter)
 
 IST = ZoneInfo("Asia/Kolkata")
 DB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "database")
@@ -123,12 +154,23 @@ def upload_large_file_in_chunks_to_telegram(file_path: str, filename: str, capti
     return json.dumps({"chunks": chunk_ids})
 
 
+_tg_dl_locks = {}
+_tg_dl_locks_guard = threading.Lock()
+
+
+def _get_dl_lock(key: str) -> threading.Lock:
+    with _tg_dl_locks_guard:
+        if key not in _tg_dl_locks:
+            _tg_dl_locks[key] = threading.Lock()
+        return _tg_dl_locks[key]
+
+
 def _stream_single_tg_file_to_fp(token: str, file_id: str, out_fp) -> bool:
-    r1 = requests.get(f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}", timeout=20).json()
+    r1 = _http.get(f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}", timeout=20).json()
     if not r1.get("ok"):
         return False
     tg_path = r1["result"]["file_path"]
-    with requests.get(f"https://api.telegram.org/file/bot{token}/{tg_path}", stream=True, timeout=120) as r2:
+    with _http.get(f"https://api.telegram.org/file/bot{token}/{tg_path}", stream=True, timeout=120) as r2:
         if r2.status_code != 200:
             return False
         for buf in r2.iter_content(chunk_size=1024 * 1024):
@@ -138,41 +180,46 @@ def _stream_single_tg_file_to_fp(token: str, file_id: str, out_fp) -> bool:
 
 
 def download_telegram_asset_to_disk(tg_file_id_str: str, target_path: str) -> bool:
-    """Restore a single or multi-part chunked PDF from Telegram directly to disk (<5MB RAM)."""
+    """Restore a single or multi-part chunked PDF from Telegram directly to disk (<5MB RAM), thread-safe."""
     token, _ = _tg_creds()
     if not token or not tg_file_id_str:
         return False
-    os.makedirs(os.path.dirname(target_path), exist_ok=True)
-    tmp_path = target_path + ".downloading"
 
-    try:
-        chunk_ids = None
-        if tg_file_id_str.strip().startswith("{"):
-            parsed = json.loads(tg_file_id_str)
-            chunk_ids = parsed.get("chunks")
+    dl_lock = _get_dl_lock(target_path)
+    with dl_lock:
+        if os.path.exists(target_path) and os.path.getsize(target_path) > 0:
+            return True
+        os.makedirs(os.path.dirname(target_path), exist_ok=True)
+        tmp_path = target_path + ".downloading"
 
-        with open(tmp_path, "wb") as out_fp:
-            if chunk_ids and isinstance(chunk_ids, list):
-                for cid in chunk_ids:
-                    if not _stream_single_tg_file_to_fp(token, cid, out_fp):
+        try:
+            chunk_ids = None
+            if tg_file_id_str.strip().startswith("{"):
+                parsed = json.loads(tg_file_id_str)
+                chunk_ids = parsed.get("chunks")
+
+            with open(tmp_path, "wb") as out_fp:
+                if chunk_ids and isinstance(chunk_ids, list):
+                    for cid in chunk_ids:
+                        if not _stream_single_tg_file_to_fp(token, cid, out_fp):
+                            return False
+                else:
+                    if not _stream_single_tg_file_to_fp(token, tg_file_id_str.strip(), out_fp):
                         return False
-            else:
-                if not _stream_single_tg_file_to_fp(token, tg_file_id_str.strip(), out_fp):
-                    return False
 
-        if os.path.exists(target_path):
-            os.remove(target_path)
-        os.replace(tmp_path, target_path)
-        return True
-    except Exception as e:
-        print("Telegram Stream-to-Disk Exception:", e)
-        return False
-    finally:
-        if os.path.exists(tmp_path):
-            try:
-                os.remove(tmp_path)
-            except Exception:
-                pass
+            if os.path.exists(target_path):
+                os.remove(target_path)
+            os.replace(tmp_path, target_path)
+            return True
+        except Exception as e:
+            print("Telegram Stream-to-Disk Exception:", e)
+            return False
+        finally:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass
 
 
 def download_pdf_from_telegram(file_id: str) -> Optional[bytes]:
@@ -299,12 +346,35 @@ def restore_db_from_telegram_if_render():
 # -----------------------------------------------------------------------------
 # Database Setup
 # -----------------------------------------------------------------------------
+def _cleanup_stale_temp_uploads(max_age_seconds: int = 7200):
+    """Remove abandoned incomplete chunk temp files older than max_age_seconds."""
+    now = time.time()
+    for folder in (UPLOADS_DIR, UPLOADS_CACHE_DIR):
+        if not os.path.exists(folder):
+            continue
+        for fname in os.listdir(folder):
+            if fname.startswith("tmp_") or fname.endswith(".downloading"):
+                fpath = os.path.join(folder, fname)
+                try:
+                    if os.path.isfile(fpath) and (now - os.path.getmtime(fpath)) > max_age_seconds:
+                        os.remove(fpath)
+                except Exception:
+                    pass
+
+
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA busy_timeout = 10000;")
+    conn.execute("PRAGMA temp_store = MEMORY;")
+    conn.execute("PRAGMA cache_size = -16000;")
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
+
+
+_cleanup_stale_temp_uploads()
 
 
 def init_all_tables():
@@ -1649,19 +1719,23 @@ def update_task_status_api(task_id: int, data: dict):
 # -----------------------------------------------------------------------------
 # API Endpoints: Telegram Unlimited Cloud Storage Vault
 # -----------------------------------------------------------------------------
+_cached_bot_info = {}
+
+
 @app.get("/api/telegram/status")
 def get_telegram_status_api():
     token, chat_id = _tg_creds()
     configured = bool(token and chat_id)
-    bot_info = None
-    if token:
+    bot_info = _cached_bot_info.get(token) if token else None
+    if token and bot_info is None:
         try:
-            r = requests.get(f"https://api.telegram.org/bot{token}/getMe", timeout=5).json()
+            r = _http.get(f"https://api.telegram.org/bot{token}/getMe", timeout=5).json()
             if r.get("ok"):
                 bot_info = {
                     "username": r["result"].get("username"),
                     "first_name": r["result"].get("first_name"),
                 }
+                _cached_bot_info[token] = bot_info
         except Exception:
             pass
 
@@ -1835,7 +1909,21 @@ def manual_backup_db_to_telegram_api():
 @app.get("/health")
 @app.get("/ping")
 def health_check():
-    return {"status": "awake", "service": "StudyBuddy AOS", "time": datetime.now(IST).isoformat()}
+    db_ok = True
+    try:
+        conn = get_db()
+        conn.execute("SELECT 1;").fetchone()
+        conn.close()
+    except Exception:
+        db_ok = False
+    return {
+        "status": "awake",
+        "service": "StudyBuddy AOS",
+        "db_ok": db_ok,
+        "telegram_vault": is_telegram_configured(),
+        "uptime_seconds": int(time.time() - SERVER_START_TIME),
+        "time": datetime.now(IST).isoformat(),
+    }
 
 
 # Mount Static Frontend
