@@ -66,8 +66,8 @@ async def performance_and_cache_middleware(request: Request, call_next):
     path = request.url.path
     if path.startswith("/img/") or path == "/manifest.json":
         response.headers.setdefault("Cache-Control", "public, max-age=3600")
-    elif path.startswith("/js/") or path == "/":
-        response.headers.setdefault("Cache-Control", "no-cache")
+    elif path.startswith("/js/") or path == "/" or path == "/index.html":
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     elif "/pdf-file/" in path:
         response.headers.setdefault("Cache-Control", "private, max-age=600")
     return response
