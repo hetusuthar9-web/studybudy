@@ -4593,20 +4593,28 @@ async function openReadingOnlyMode() {
   document.getElementById('ro-drive-view')?.classList.remove('hidden');
   document.getElementById('ro-reader-view')?.classList.add('hidden');
 
-  if (!window.cachedCourseTree || window.cachedCourseTree.length === 0) {
-    try {
-      const res = await fetch('/api/tree');
-      const data = await res.json();
-      window.cachedCourseTree = data.tree || [];
-    } catch (e) {
-      console.error('Reading Only tree fetch error:', e);
-    }
+  try {
+    const res = await fetch('/api/tree');
+    const data = await res.json();
+    window.cachedCourseTree = data.tree || [];
+  } catch (e) {
+    console.error('Reading Only tree fetch error:', e);
   }
 
-  // Start inside SEM 3 root so user immediately sees subjects/folders like Google Drive
+  // Always sync roNavStack with freshly fetched tree so newly uploaded PDFs show up immediately
   const rootTree = window.cachedCourseTree || [];
-  if (roNavStack.length === 0 && rootTree.length > 0) {
-    roNavStack = [{ id: rootTree[0].id, title: rootTree[0].title || 'Drive', children: rootTree[0].children || [] }];
+  if (rootTree.length > 0) {
+    if (roNavStack.length === 0) {
+      roNavStack = [{ id: rootTree[0].id, title: rootTree[0].title || 'Drive', children: rootTree[0].children || [] }];
+    } else {
+      roNavStack = roNavStack
+        .map(s => _findTreeNodeById(rootTree, s.id))
+        .filter(Boolean)
+        .map(n => ({ id: n.id, title: n.title, children: n.children || [] }));
+      if (roNavStack.length === 0) {
+        roNavStack = [{ id: rootTree[0].id, title: rootTree[0].title || 'Drive', children: rootTree[0].children || [] }];
+      }
+    }
   }
   const searchInp = document.getElementById('ro-search-input');
   if (searchInp) searchInp.value = '';

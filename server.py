@@ -304,7 +304,9 @@ def backup_db_to_telegram() -> bool:
 
 
 def schedule_db_backup_async(delay_seconds: float = 3.0):
-    """Debounced background backup of SQLite state to Telegram Channel."""
+    """Debounced background backup of SQLite state to Telegram Channel (Cloud production only)."""
+    if os.getenv("RENDER", "").lower() != "true" and os.getenv("STUDYBUDDY_ALLOW_AUTO_CLOUD_BACKUP") != "1":
+        return
     if not is_telegram_configured():
         return
     global _db_backup_timer
