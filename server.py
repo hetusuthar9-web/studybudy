@@ -1179,8 +1179,18 @@ def _register_pdf_on_disk(
             [(session_id, idx, txt, ts) for idx, txt, ts in page_rows_data],
         )
         conn.commit()
-        schedule_db_backup_async(2.0)
-        return {"session_id": session_id, "node_id": node_id, "total_pages": total_pages, "telegram_synced": bool(tg_file_id)}
+        db_backed_up = False
+        if os.getenv("RENDER", "").lower() == "true" and is_telegram_configured():
+            db_backed_up = backup_db_to_telegram()
+        if not db_backed_up:
+            schedule_db_backup_async(2.0)
+        return {
+            "session_id": session_id,
+            "node_id": node_id,
+            "total_pages": total_pages,
+            "telegram_synced": bool(tg_file_id),
+            "db_cloud_backed_up": db_backed_up,
+        }
     finally:
         conn.close()
 
@@ -1211,6 +1221,12 @@ async def upload_assignment_pdf(
         safe_filename,
         caption=f"📘 StudyBuddy Cloud Vault\n📄 {title.strip()} ({subject.strip()})",
     )
+    if is_telegram_configured() and not tg_file_id:
+        tg_file_id = upload_large_file_in_chunks_to_telegram(
+            file_disk_path,
+            safe_filename,
+            caption=f"📘 StudyBuddy Cloud Vault\n📄 {title.strip()} ({subject.strip()})",
+        )
     return _register_pdf_on_disk(file_disk_path, title, subject, category, parent_node_id, tg_file_id)
 
 
@@ -1225,34 +1241,74 @@ async def upload_pdf_chunk_api(
     chunk: UploadFile = File(...),
 ):
     safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '', upload_id)
-    if not safe_id:
-        raise HTTPException(status_code=400, detail="Invalid upload_id")
-    tmp_path = os.path.join(UPLOADS_DIR, f"tmp_{safe_id}.pdf")
+    if not safe_id or chunk_index < 0 or total_chunks <= 0 or chunk_index >= total_chunks:
+        raise HTTPException(status_code=400, detail="Invalid chunk parameters")
+    part_path = os.path.join(UPLOADS_DIR, f"tmp_{safe_id}_{chunk_index}.part")
 
     chunk_bytes = await chunk.read()
-    mode = "wb" if chunk_index == 0 else "ab"
-    with open(tmp_path, mode) as f:
+    # Write each chunk to its own file so mobile retries are 100% idempotent (never corrupts/duplicates bytes)
+    with open(part_path, "wb") as f:
         f.write(chunk_bytes)
 
     safe_name = re.sub(r'[^a-zA-Z0-9_\-\.]', '_', filename or "uploaded.pdf")
     part_name = f"{safe_name}.part{chunk_index + 1}of{total_chunks}"
     cap = f"📘 StudyBuddy Vault: {title or safe_name} ({subject}) [Part {chunk_index + 1}/{total_chunks}]"
-    chunk_tg_id = upload_pdf_to_telegram(chunk_bytes, part_name, cap)
+    chunk_tg_id = None
+    if is_telegram_configured():
+        chunk_tg_id = upload_pdf_to_telegram(chunk_bytes, part_name, cap)
+        if not chunk_tg_id:
+            chunk_tg_id = upload_pdf_to_telegram(chunk_bytes, part_name, cap)
+        if not chunk_tg_id:
+            raise HTTPException(status_code=502, detail=f"Telegram cloud upload failed on chunk {chunk_index + 1}; please retry")
     return {"status": "ok", "chunk_index": chunk_index, "telegram_chunk_id": chunk_tg_id}
 
 
 @app.post("/api/workspace/upload-finalize")
 def finalize_chunked_pdf_upload_api(data: dict):
     upload_id = re.sub(r'[^a-zA-Z0-9_\-]', '', str(data.get("upload_id", "")))
-    tmp_path = os.path.join(UPLOADS_DIR, f"tmp_{upload_id}.pdf")
-    if not upload_id or not os.path.exists(tmp_path):
-        raise HTTPException(status_code=404, detail="Uploaded chunks not found")
+    if not upload_id:
+        raise HTTPException(status_code=400, detail="Invalid upload_id")
+
+    total_chunks = data.get("total_chunks")
+    if isinstance(total_chunks, int) and total_chunks > 0:
+        part_indices = list(range(total_chunks))
+    else:
+        # Backward compatibility if total_chunks omitted
+        part_indices = []
+        idx = 0
+        while os.path.exists(os.path.join(UPLOADS_DIR, f"tmp_{upload_id}_{idx}.part")):
+            part_indices.append(idx)
+            idx += 1
+
+    if not part_indices:
+        legacy_tmp = os.path.join(UPLOADS_DIR, f"tmp_{upload_id}.pdf")
+        if not os.path.exists(legacy_tmp):
+            raise HTTPException(status_code=404, detail="Uploaded chunks not found")
 
     filename = data.get("filename", "uploaded.pdf")
     safe_filename = re.sub(r'[^a-zA-Z0-9_\-\.]', '_', filename)
     timestamp_prefix = datetime.now().strftime("%Y%m%d_%H%M%S")
     final_path = os.path.join(UPLOADS_DIR, f"{timestamp_prefix}_{safe_filename}")
-    os.replace(tmp_path, final_path)
+
+    if part_indices:
+        missing = [i for i in part_indices if not os.path.exists(os.path.join(UPLOADS_DIR, f"tmp_{upload_id}_{i}.part"))]
+        if missing:
+            raise HTTPException(status_code=400, detail=f"Missing uploaded chunk(s): {missing}")
+        with open(final_path, "wb") as out_fp:
+            for i in part_indices:
+                p_path = os.path.join(UPLOADS_DIR, f"tmp_{upload_id}_{i}.part")
+                with open(p_path, "rb") as in_fp:
+                    while True:
+                        buf = in_fp.read(1024 * 1024)
+                        if not buf:
+                            break
+                        out_fp.write(buf)
+                try:
+                    os.remove(p_path)
+                except Exception:
+                    pass
+    else:
+        os.replace(os.path.join(UPLOADS_DIR, f"tmp_{upload_id}.pdf"), final_path)
 
     chunk_tg_ids = [cid for cid in (data.get("chunk_tg_ids") or []) if cid]
     tg_file_id_str = None

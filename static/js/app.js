@@ -2376,7 +2376,7 @@ async function submitTreePdfUpload() {
                 throw new Error(ej.detail || `Chunk ${c + 1} error`);
               }
               const cJson = await cRes.json();
-              if (cJson.telegram_chunk_id) chunkTgIds.push(cJson.telegram_chunk_id);
+              if (cJson.telegram_chunk_id) chunkTgIds[c] = cJson.telegram_chunk_id;
               chunkOk = true;
               break;
             } catch (ce) {
@@ -2392,11 +2392,12 @@ async function submitTreePdfUpload() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             upload_id: uploadId,
+            total_chunks: totalChunks,
             filename: f.name,
             title: finalTitle,
             subject: subject,
             parent_node_id: parentNodeId || null,
-            chunk_tg_ids: chunkTgIds
+            chunk_tg_ids: chunkTgIds.filter(Boolean)
           })
         });
         if (!finRes.ok) {
