@@ -2315,32 +2315,99 @@ async function submitTreePdfUpload() {
   let lastError = null;
 
   try {
+    const CHUNK_SIZE = 12 * 1024 * 1024; // 12MB chunks: safe for Render 512MB RAM & Telegram Bot limits
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       const finalTitle = (files.length === 1 && customTitle) ? customTitle : f.name.replace(/\.pdf$/i, '');
 
-      if (progText) progText.textContent = `Uploading: ${f.name} ☁️`;
-      if (progCount) progCount.textContent = `${i + 1}/${files.length}`;
-      if (progBar) progBar.style.width = `${Math.round(((i + 0.3) / files.length) * 100)}%`;
+      if (f.size <= CHUNK_SIZE) {
+        if (progText) progText.textContent = `Uploading: ${f.name} ☁️`;
+        if (progCount) progCount.textContent = `${i + 1}/${files.length}`;
+        if (progBar) progBar.style.width = `${Math.round(((i + 0.4) / files.length) * 100)}%`;
 
-      const formData = new FormData();
-      formData.append('title', finalTitle);
-      formData.append('subject', subject);
-      if (parentNodeId) formData.append('parent_node_id', parentNodeId);
-      formData.append('file', f);
+        const formData = new FormData();
+        formData.append('title', finalTitle);
+        formData.append('subject', subject);
+        if (parentNodeId) formData.append('parent_node_id', parentNodeId);
+        formData.append('file', f);
 
-      const res = await fetch('/api/workspace/upload-pdf', {
-        method: 'POST',
-        body: formData
-      });
-      if (!res.ok) {
-        const errJ = await res.json().catch(() => ({}));
-        throw new Error(errJ.detail || `Failed on ${f.name}`);
+        const res = await fetch('/api/workspace/upload-pdf', { method: 'POST', body: formData });
+        if (!res.ok) {
+          const errJ = await res.json().catch(() => ({}));
+          throw new Error(errJ.detail || `Failed on ${f.name}`);
+        }
+        const upData = await res.json();
+        successCount++;
+        if (upData.telegram_synced) tgSyncedCount++;
+        if (progBar) progBar.style.width = `${Math.round(((i + 1) / files.length) * 100)}%`;
+      } else {
+        // Large File Turbo Chunked Upload (supports 181MB - 500MB+ seamlessly from Mobile)
+        const totalChunks = Math.ceil(f.size / CHUNK_SIZE);
+        const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const chunkTgIds = [];
+        const totalMB = (f.size / (1024 * 1024)).toFixed(1);
+
+        for (let c = 0; c < totalChunks; c++) {
+          const start = c * CHUNK_SIZE;
+          const end = Math.min(f.size, start + CHUNK_SIZE);
+          const slice = f.slice(start, end);
+          const doneMB = (end / (1024 * 1024)).toFixed(1);
+
+          if (progText) progText.textContent = `Uploading ${f.name}: Part ${c + 1}/${totalChunks} (${doneMB}/${totalMB} MB) ☁️`;
+          if (progCount) progCount.textContent = `${Math.round(((c + 1) / totalChunks) * 100)}%`;
+          if (progBar) progBar.style.width = `${Math.round(((c + 0.5) / totalChunks) * 100)}%`;
+
+          let chunkOk = false;
+          let lastChunkErr = null;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const cForm = new FormData();
+              cForm.append('upload_id', uploadId);
+              cForm.append('chunk_index', String(c));
+              cForm.append('total_chunks', String(totalChunks));
+              cForm.append('filename', f.name);
+              cForm.append('title', finalTitle);
+              cForm.append('subject', subject);
+              cForm.append('chunk', slice, `${f.name}.part${c + 1}`);
+
+              const cRes = await fetch('/api/workspace/upload-chunk', { method: 'POST', body: cForm });
+              if (!cRes.ok) {
+                const ej = await cRes.json().catch(() => ({}));
+                throw new Error(ej.detail || `Chunk ${c + 1} error`);
+              }
+              const cJson = await cRes.json();
+              if (cJson.telegram_chunk_id) chunkTgIds.push(cJson.telegram_chunk_id);
+              chunkOk = true;
+              break;
+            } catch (ce) {
+              lastChunkErr = ce;
+            }
+          }
+          if (!chunkOk) throw lastChunkErr || new Error(`Chunk ${c + 1} failed`);
+        }
+
+        if (progText) progText.textContent = `Stitching & indexing ${f.name}...`;
+        const finRes = await fetch('/api/workspace/upload-finalize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            upload_id: uploadId,
+            filename: f.name,
+            title: finalTitle,
+            subject: subject,
+            parent_node_id: parentNodeId || null,
+            chunk_tg_ids: chunkTgIds
+          })
+        });
+        if (!finRes.ok) {
+          const ef = await finRes.json().catch(() => ({}));
+          throw new Error(ef.detail || `Finalize failed on ${f.name}`);
+        }
+        const upData = await finRes.json();
+        successCount++;
+        if (upData.telegram_synced) tgSyncedCount++;
+        if (progBar) progBar.style.width = '100%';
       }
-      const upData = await res.json();
-      successCount++;
-      if (upData.telegram_synced) tgSyncedCount++;
-      if (progBar) progBar.style.width = `${Math.round(((i + 1) / files.length) * 100)}%`;
     }
 
     toggleUploadModal();

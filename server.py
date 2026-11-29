@@ -97,37 +97,93 @@ def upload_pdf_to_telegram(file_bytes: bytes, filename: str, caption: str = "") 
         return None
 
 
-def download_pdf_from_telegram(file_id: str) -> Optional[bytes]:
-    token, _ = _tg_creds()
-    if not token or not file_id:
-        return None
+TELEGRAM_CHUNK_SIZE = 12 * 1024 * 1024  # 12 MB (safely below Telegram Bot API 20MB download & 50MB upload limits)
 
-    cached_file = os.path.join(UPLOADS_CACHE_DIR, f"{file_id}.pdf")
-    if os.path.exists(cached_file):
-        try:
-            with open(cached_file, "rb") as f:
-                return f.read()
-        except Exception:
-            pass
+
+def upload_large_file_in_chunks_to_telegram(file_path: str, filename: str, caption: str = "") -> Optional[str]:
+    """Upload a PDF of ANY size (even 200MB+) to Telegram in 12MB parts and return file_id or JSON chunks."""
+    if not is_telegram_configured() or not os.path.exists(file_path):
+        return None
+    file_size = os.path.getsize(file_path)
+    if file_size <= TELEGRAM_CHUNK_SIZE:
+        with open(file_path, "rb") as f:
+            return upload_pdf_to_telegram(f.read(), filename, caption)
+
+    chunk_ids = []
+    total_parts = (file_size + TELEGRAM_CHUNK_SIZE - 1) // TELEGRAM_CHUNK_SIZE
+    with open(file_path, "rb") as f:
+        for idx in range(total_parts):
+            chunk_bytes = f.read(TELEGRAM_CHUNK_SIZE)
+            part_name = f"{filename}.part{idx + 1}of{total_parts}"
+            part_cap = f"{caption} [Part {idx + 1}/{total_parts}]" if caption else part_name
+            cid = upload_pdf_to_telegram(chunk_bytes, part_name, part_cap)
+            if not cid:
+                return None
+            chunk_ids.append(cid)
+    return json.dumps({"chunks": chunk_ids})
+
+
+def _stream_single_tg_file_to_fp(token: str, file_id: str, out_fp) -> bool:
+    r1 = requests.get(f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}", timeout=20).json()
+    if not r1.get("ok"):
+        return False
+    tg_path = r1["result"]["file_path"]
+    with requests.get(f"https://api.telegram.org/file/bot{token}/{tg_path}", stream=True, timeout=120) as r2:
+        if r2.status_code != 200:
+            return False
+        for buf in r2.iter_content(chunk_size=1024 * 1024):
+            if buf:
+                out_fp.write(buf)
+    return True
+
+
+def download_telegram_asset_to_disk(tg_file_id_str: str, target_path: str) -> bool:
+    """Restore a single or multi-part chunked PDF from Telegram directly to disk (<5MB RAM)."""
+    token, _ = _tg_creds()
+    if not token or not tg_file_id_str:
+        return False
+    os.makedirs(os.path.dirname(target_path), exist_ok=True)
+    tmp_path = target_path + ".downloading"
 
     try:
-        r1 = requests.get(f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}", timeout=15).json()
-        if not r1.get("ok"):
-            return None
-        tg_path = r1["result"]["file_path"]
-        r2 = requests.get(f"https://api.telegram.org/file/bot{token}/{tg_path}", timeout=60)
-        if r2.status_code == 200:
-            content = r2.content
+        chunk_ids = None
+        if tg_file_id_str.strip().startswith("{"):
+            parsed = json.loads(tg_file_id_str)
+            chunk_ids = parsed.get("chunks")
+
+        with open(tmp_path, "wb") as out_fp:
+            if chunk_ids and isinstance(chunk_ids, list):
+                for cid in chunk_ids:
+                    if not _stream_single_tg_file_to_fp(token, cid, out_fp):
+                        return False
+            else:
+                if not _stream_single_tg_file_to_fp(token, tg_file_id_str.strip(), out_fp):
+                    return False
+
+        if os.path.exists(target_path):
+            os.remove(target_path)
+        os.replace(tmp_path, target_path)
+        return True
+    except Exception as e:
+        print("Telegram Stream-to-Disk Exception:", e)
+        return False
+    finally:
+        if os.path.exists(tmp_path):
             try:
-                with open(cached_file, "wb") as f:
-                    f.write(content)
+                os.remove(tmp_path)
             except Exception:
                 pass
-            return content
-        return None
-    except Exception as e:
-        print("Telegram Download Exception:", e)
-        return None
+
+
+def download_pdf_from_telegram(file_id: str) -> Optional[bytes]:
+    cached_file = os.path.join(UPLOADS_CACHE_DIR, f"{re.sub(r'[^a-zA-Z0-9_-]', '_', file_id[:48])}.pdf")
+    if os.path.exists(cached_file):
+        with open(cached_file, "rb") as f:
+            return f.read()
+    if download_telegram_asset_to_disk(file_id, cached_file):
+        with open(cached_file, "rb") as f:
+            return f.read()
+    return None
 
 
 _db_backup_timer = None
@@ -724,17 +780,13 @@ def stream_workspace_pdf(session_id: int):
                 return FileResponse(abs_path, media_type="application/pdf", headers={"Accept-Ranges": "bytes"})
 
         if tg_file_id:
-            bytes_data = download_pdf_from_telegram(tg_file_id)
-            if bytes_data:
-                if file_path:
-                    try:
-                        abs_path = file_path if os.path.isabs(file_path) else os.path.join(os.path.dirname(os.path.abspath(__file__)), file_path)
-                        os.makedirs(os.path.dirname(abs_path), exist_ok=True)
-                        with open(abs_path, "wb") as f:
-                            f.write(bytes_data)
-                    except Exception:
-                        pass
-                return Response(content=bytes_data, media_type="application/pdf", headers={"Accept-Ranges": "bytes"})
+            target_disk = (
+                file_path if (file_path and os.path.isabs(file_path))
+                else os.path.join(os.path.dirname(os.path.abspath(__file__)), file_path) if file_path
+                else os.path.join(UPLOADS_CACHE_DIR, f"session_{session_id}.pdf")
+            )
+            if download_telegram_asset_to_disk(tg_file_id, target_disk):
+                return FileResponse(target_disk, media_type="application/pdf", headers={"Accept-Ranges": "bytes"})
 
         raise HTTPException(status_code=404, detail="PDF file not found on disk or Telegram Cloud Vault")
     finally:
@@ -931,31 +983,35 @@ def save_workspace_page(data: PageSaveRequest):
         conn.close()
 
 
-@app.post("/api/workspace/upload-pdf")
-async def upload_assignment_pdf(
-    title: str = Form(...), 
-    subject: str = Form(...), 
-    category: Optional[str] = Form("Solutions"),
-    parent_node_id: Optional[int] = Form(None),
-    file: UploadFile = File(...)
+def _register_pdf_on_disk(
+    file_disk_path: str,
+    title: str,
+    subject: str,
+    category: Optional[str],
+    parent_node_id: Optional[int],
+    tg_file_id: Optional[str],
 ):
-    content = await file.read()
-    reader = PdfReader(io.BytesIO(content))
-    total_pages = len(reader.pages)
-    if total_pages == 0:
-        raise HTTPException(status_code=400, detail="PDF has 0 pages")
+    """Register a saved PDF (even 200MB+) using disk-backed streaming PdfReader & fast batch inserts."""
+    with open(file_disk_path, "rb") as f_stream:
+        reader = PdfReader(f_stream)
+        total_pages = len(reader.pages)
+        if total_pages == 0:
+            raise HTTPException(status_code=400, detail="PDF has 0 pages")
 
-    # Save physical file to disk
-    safe_filename = re.sub(r'[^a-zA-Z0-9_\-\.]', '_', file.filename or "uploaded.pdf")
-    timestamp_prefix = datetime.now().strftime("%Y%m%d_%H%M%S")
-    stored_filename = f"{timestamp_prefix}_{safe_filename}"
-    file_disk_path = os.path.join(UPLOADS_DIR, stored_filename)
-    with open(file_disk_path, "wb") as f:
-        f.write(content)
+        # Extract text fast for first 20 pages; avoid timeout/OOM on huge 500+ page textbooks
+        page_rows_data = []
+        now_iso = datetime.now().isoformat()
+        for idx in range(1, total_pages + 1):
+            if idx <= 20:
+                try:
+                    txt = reader.pages[idx - 1].extract_text() or f"[Page {idx} — Visual PDF Ready]"
+                except Exception:
+                    txt = f"[Page {idx} — Visual PDF Ready]"
+            else:
+                txt = f"[Page {idx} — Visual PDF Ready]"
+            page_rows_data.append((idx, txt.strip(), now_iso))
 
     rel_file_path = os.path.relpath(file_disk_path, os.path.dirname(os.path.abspath(__file__)))
-    tg_file_id = upload_pdf_to_telegram(content, safe_filename, caption=f"📘 StudyBuddy Cloud Vault\n📄 {title.strip()} ({subject.strip()})")
-    now_iso = datetime.now().isoformat()
     conn = get_db()
     try:
         node_id = None
@@ -976,7 +1032,7 @@ async def upload_assignment_pdf(
                     target_row = conn.execute("SELECT id FROM academic_nodes WHERE parent_id IN (SELECT id FROM academic_nodes WHERE parent_id = ? AND title LIKE '%Study Material%') AND title LIKE '%Lecture Notes%'", (sub_row["id"],)).fetchone()
                 elif cat_choice == "PYQs":
                     target_row = conn.execute("SELECT id FROM academic_nodes WHERE parent_id IN (SELECT id FROM academic_nodes WHERE parent_id = ? AND title LIKE '%Study Material%') AND title LIKE '%Question Bank%'", (sub_row["id"],)).fetchone()
-                else:  # Default: Solutions
+                else:
                     target_row = conn.execute("SELECT id FROM academic_nodes WHERE parent_id IN (SELECT id FROM academic_nodes WHERE parent_id = ? AND title = 'Assignments') AND title = 'Solutions'", (sub_row["id"],)).fetchone()
 
                 target_parent = target_row["id"] if target_row else sub_row["id"]
@@ -996,20 +1052,106 @@ async def upload_assignment_pdf(
         )
         session_id = cur.lastrowid
 
-        for idx, page in enumerate(reader.pages, start=1):
-            text = page.extract_text() or f"[Page {idx} — Diagram or Scanned Content]"
-            conn.execute(
-                """
-                INSERT INTO assignment_pages (session_id, page_number, content, student_notes, is_completed, updated_at)
-                VALUES (?, ?, ?, '', 0, ?)
-                """,
-                (session_id, idx, text.strip(), now_iso),
-            )
+        conn.executemany(
+            """
+            INSERT INTO assignment_pages (session_id, page_number, content, student_notes, is_completed, updated_at)
+            VALUES (?, ?, ?, '', 0, ?)
+            """,
+            [(session_id, idx, txt, ts) for idx, txt, ts in page_rows_data],
+        )
         conn.commit()
         schedule_db_backup_async(2.0)
         return {"session_id": session_id, "node_id": node_id, "total_pages": total_pages, "telegram_synced": bool(tg_file_id)}
     finally:
         conn.close()
+
+
+@app.post("/api/workspace/upload-pdf")
+async def upload_assignment_pdf(
+    title: str = Form(...),
+    subject: str = Form(...),
+    category: Optional[str] = Form("Solutions"),
+    parent_node_id: Optional[int] = Form(None),
+    file: UploadFile = File(...),
+):
+    safe_filename = re.sub(r'[^a-zA-Z0-9_\-\.]', '_', file.filename or "uploaded.pdf")
+    timestamp_prefix = datetime.now().strftime("%Y%m%d_%H%M%S")
+    stored_filename = f"{timestamp_prefix}_{safe_filename}"
+    file_disk_path = os.path.join(UPLOADS_DIR, stored_filename)
+
+    # Stream directly to disk in 1MB buffers (prevents 512MB RAM OOM on large files)
+    with open(file_disk_path, "wb") as f:
+        while True:
+            buf = await file.read(1024 * 1024)
+            if not buf:
+                break
+            f.write(buf)
+
+    tg_file_id = upload_large_file_in_chunks_to_telegram(
+        file_disk_path,
+        safe_filename,
+        caption=f"📘 StudyBuddy Cloud Vault\n📄 {title.strip()} ({subject.strip()})",
+    )
+    return _register_pdf_on_disk(file_disk_path, title, subject, category, parent_node_id, tg_file_id)
+
+
+@app.post("/api/workspace/upload-chunk")
+async def upload_pdf_chunk_api(
+    upload_id: str = Form(...),
+    chunk_index: int = Form(...),
+    total_chunks: int = Form(...),
+    filename: str = Form(...),
+    title: str = Form(""),
+    subject: str = Form("ACADEMIC"),
+    chunk: UploadFile = File(...),
+):
+    safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '', upload_id)
+    if not safe_id:
+        raise HTTPException(status_code=400, detail="Invalid upload_id")
+    tmp_path = os.path.join(UPLOADS_DIR, f"tmp_{safe_id}.pdf")
+
+    chunk_bytes = await chunk.read()
+    mode = "wb" if chunk_index == 0 else "ab"
+    with open(tmp_path, mode) as f:
+        f.write(chunk_bytes)
+
+    safe_name = re.sub(r'[^a-zA-Z0-9_\-\.]', '_', filename or "uploaded.pdf")
+    part_name = f"{safe_name}.part{chunk_index + 1}of{total_chunks}"
+    cap = f"📘 StudyBuddy Vault: {title or safe_name} ({subject}) [Part {chunk_index + 1}/{total_chunks}]"
+    chunk_tg_id = upload_pdf_to_telegram(chunk_bytes, part_name, cap)
+    return {"status": "ok", "chunk_index": chunk_index, "telegram_chunk_id": chunk_tg_id}
+
+
+@app.post("/api/workspace/upload-finalize")
+def finalize_chunked_pdf_upload_api(data: dict):
+    upload_id = re.sub(r'[^a-zA-Z0-9_\-]', '', str(data.get("upload_id", "")))
+    tmp_path = os.path.join(UPLOADS_DIR, f"tmp_{upload_id}.pdf")
+    if not upload_id or not os.path.exists(tmp_path):
+        raise HTTPException(status_code=404, detail="Uploaded chunks not found")
+
+    filename = data.get("filename", "uploaded.pdf")
+    safe_filename = re.sub(r'[^a-zA-Z0-9_\-\.]', '_', filename)
+    timestamp_prefix = datetime.now().strftime("%Y%m%d_%H%M%S")
+    final_path = os.path.join(UPLOADS_DIR, f"{timestamp_prefix}_{safe_filename}")
+    os.replace(tmp_path, final_path)
+
+    chunk_tg_ids = [cid for cid in (data.get("chunk_tg_ids") or []) if cid]
+    tg_file_id_str = None
+    if len(chunk_tg_ids) == 1:
+        tg_file_id_str = chunk_tg_ids[0]
+    elif len(chunk_tg_ids) > 1:
+        tg_file_id_str = json.dumps({"chunks": chunk_tg_ids})
+
+    title = (data.get("title") or safe_filename.rsplit(".", 1)[0]).strip()
+    subject = (data.get("subject") or "PCE").strip()
+    category = data.get("category", "Solutions")
+    parent_node_id = data.get("parent_node_id")
+    if parent_node_id is not None and str(parent_node_id).isdigit():
+        parent_node_id = int(parent_node_id)
+    else:
+        parent_node_id = None
+
+    return _register_pdf_on_disk(final_path, title, subject, category, parent_node_id, tg_file_id_str)
 
 
 @app.post("/api/workspace/create-text")
@@ -1635,11 +1777,9 @@ def sync_all_pdfs_to_telegram_api():
             full_path = file_path if os.path.isabs(file_path) else os.path.join(os.path.dirname(os.path.abspath(__file__)), file_path)
             if not os.path.exists(full_path):
                 continue
-            with open(full_path, "rb") as f:
-                bytes_data = f.read()
             filename = os.path.basename(full_path)
             caption = f"📘 StudyBuddy Auto-Backup\n📄 {node['title']} ({node['code'] or 'Academic'})"
-            tg_id = upload_pdf_to_telegram(bytes_data, filename, caption)
+            tg_id = upload_large_file_in_chunks_to_telegram(full_path, filename, caption)
             if tg_id:
                 conn.execute("UPDATE academic_nodes SET telegram_file_id = ? WHERE id = ?", (tg_id, node["id"]))
                 conn.execute("UPDATE assignment_sessions SET telegram_file_id = ? WHERE node_id = ?", (tg_id, node["id"]))
