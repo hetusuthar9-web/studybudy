@@ -1758,7 +1758,7 @@ async function loadCourseTree() {
   if (!container) return;
 
   try {
-    const res = await fetch('/api/tree');
+    const res = await fetch('/api/tree?t=' + Date.now(), { cache: 'no-store' });
     const data = await res.json();
     window.cachedCourseTree = data.tree || [];
     if (!data.tree || data.tree.length === 0) {
@@ -4594,7 +4594,7 @@ async function openReadingOnlyMode() {
   document.getElementById('ro-reader-view')?.classList.add('hidden');
 
   try {
-    const res = await fetch('/api/tree');
+    const res = await fetch('/api/tree?t=' + Date.now(), { cache: 'no-store' });
     const data = await res.json();
     window.cachedCourseTree = data.tree || [];
   } catch (e) {
@@ -4602,6 +4602,15 @@ async function openReadingOnlyMode() {
   }
 
   // Always sync roNavStack with freshly fetched tree so newly uploaded PDFs show up immediately
+  _syncRoNavStackWithTree();
+  const searchInp = document.getElementById('ro-search-input');
+  if (searchInp) searchInp.value = '';
+
+  renderReadingOnlyDrive();
+  if (window.lucide) lucide.createIcons();
+}
+
+function _syncRoNavStackWithTree() {
   const rootTree = window.cachedCourseTree || [];
   if (rootTree.length > 0) {
     if (roNavStack.length === 0) {
@@ -4616,11 +4625,31 @@ async function openReadingOnlyMode() {
       }
     }
   }
-  const searchInp = document.getElementById('ro-search-input');
-  if (searchInp) searchInp.value = '';
+}
 
-  renderReadingOnlyDrive();
-  if (window.lucide) lucide.createIcons();
+async function syncReadingOnlyDrive() {
+  const btn = document.getElementById('btn-ro-sync');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Syncing...';
+  }
+  try {
+    await fetch('/api/telegram/restore-db', { method: 'POST', cache: 'no-store' }).catch(() => null);
+    const res = await fetch('/api/tree?t=' + Date.now(), { cache: 'no-store' });
+    const data = await res.json();
+    window.cachedCourseTree = data.tree || [];
+    _syncRoNavStackWithTree();
+    renderReadingOnlyDrive();
+    if (typeof loadCourseTree === 'function') loadCourseTree();
+    if (typeof showToast === 'function') showToast('Cloud Vault synced with latest PDFs!', 'success');
+  } catch (e) {
+    console.error('Reading Only sync error:', e);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '🔄 Sync';
+    }
+  }
 }
 
 function closeReadingOnlyMode() {

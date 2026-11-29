@@ -68,6 +68,8 @@ async def performance_and_cache_middleware(request: Request, call_next):
         response.headers.setdefault("Cache-Control", "public, max-age=3600")
     elif path.startswith("/js/") or path == "/" or path == "/index.html":
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    elif path.startswith("/api/") and "/pdf-file/" not in path:
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     elif "/pdf-file/" in path:
         response.headers.setdefault("Cache-Control", "private, max-age=600")
     return response
@@ -318,31 +320,46 @@ def schedule_db_backup_async(delay_seconds: float = 3.0):
         _db_backup_timer.start()
 
 
+def _download_pinned_db_from_telegram() -> tuple[bool, str]:
+    """Download the pinned studybuddy_backup.db from Telegram and atomically replace DB_PATH."""
+    token, chat_id = _tg_creds()
+    if not token or not chat_id:
+        return False, "Telegram credentials not configured"
+    try:
+        chat_resp = _http.get(f"https://api.telegram.org/bot{token}/getChat?chat_id={chat_id}", timeout=10).json()
+        if not chat_resp.get("ok"):
+            return False, f"getChat failed: {chat_resp.get('description', 'unknown')}"
+        pinned = chat_resp.get("result", {}).get("pinned_message") or {}
+        doc = pinned.get("document") or {}
+        if doc.get("file_name") != "studybuddy_backup.db" or not doc.get("file_id"):
+            return False, "No pinned studybuddy_backup.db snapshot found"
+        r1 = _http.get(f"https://api.telegram.org/bot{token}/getFile?file_id={doc['file_id']}", timeout=10).json()
+        if not r1.get("ok"):
+            return False, "getFile failed for pinned DB"
+        dl = _http.get(f"https://api.telegram.org/file/bot{token}/{r1['result']['file_path']}", timeout=30)
+        if dl.status_code == 200 and len(dl.content) > 4096:
+            tmp_path = DB_PATH + ".incoming"
+            with open(tmp_path, "wb") as f:
+                f.write(dl.content)
+            for sidecar in (DB_PATH + "-wal", DB_PATH + "-shm"):
+                if os.path.exists(sidecar):
+                    try:
+                        os.remove(sidecar)
+                    except Exception:
+                        pass
+            os.replace(tmp_path, DB_PATH)
+            return True, f"Restored {len(dl.content)} bytes from Telegram Cloud Vault"
+        return False, f"Download status {dl.status_code}"
+    except Exception as e:
+        return False, str(e)
+
+
 def restore_db_from_telegram_if_render():
     """On Render ephemeral boots, automatically restore the pinned DB snapshot from Telegram."""
     if os.getenv("RENDER", "").lower() != "true":
         return
-    token, chat_id = _tg_creds()
-    if not token or not chat_id:
-        return
-    try:
-        chat_resp = requests.get(f"https://api.telegram.org/bot{token}/getChat?chat_id={chat_id}", timeout=10).json()
-        if not chat_resp.get("ok"):
-            return
-        pinned = chat_resp.get("result", {}).get("pinned_message") or {}
-        doc = pinned.get("document") or {}
-        if doc.get("file_name") != "studybuddy_backup.db" or not doc.get("file_id"):
-            return
-        r1 = requests.get(f"https://api.telegram.org/bot{token}/getFile?file_id={doc['file_id']}", timeout=10).json()
-        if not r1.get("ok"):
-            return
-        dl = requests.get(f"https://api.telegram.org/file/bot{token}/{r1['result']['file_path']}", timeout=30)
-        if dl.status_code == 200 and len(dl.content) > 4096:
-            with open(DB_PATH, "wb") as f:
-                f.write(dl.content)
-            print("Restored latest studybuddy_backup.db from Telegram Cloud Vault on Render boot!")
-    except Exception as e:
-        print("Render DB restore note:", e)
+    ok, msg = _download_pinned_db_from_telegram()
+    print("Render DB restore:", ok, msg)
 
 
 # -----------------------------------------------------------------------------
@@ -1908,13 +1925,27 @@ def manual_backup_db_to_telegram_api():
     return {"status": "success", "message": "Database snapshot pinned to your Telegram channel!"}
 
 
+@app.post("/api/telegram/restore-db")
+def manual_restore_db_from_telegram_api():
+    if not is_telegram_configured():
+        raise HTTPException(status_code=400, detail="Telegram Cloud Vault is not configured.")
+    ok, msg = _download_pinned_db_from_telegram()
+    if not ok:
+        raise HTTPException(status_code=500, detail=f"Cloud restore failed: {msg}")
+    return {"status": "success", "message": msg}
+
+
 @app.get("/health")
 @app.get("/ping")
 def health_check():
     db_ok = True
+    doc_count = 0
+    ps_doc_count = 0
     try:
         conn = get_db()
         conn.execute("SELECT 1;").fetchone()
+        doc_count = conn.execute("SELECT COUNT(*) FROM academic_nodes WHERE node_type = 'document';").fetchone()[0]
+        ps_doc_count = conn.execute("SELECT COUNT(*) FROM academic_nodes WHERE node_type = 'document' AND code = 'P&S';").fetchone()[0]
         conn.close()
     except Exception:
         db_ok = False
@@ -1922,6 +1953,8 @@ def health_check():
         "status": "awake",
         "service": "StudyBuddy AOS",
         "db_ok": db_ok,
+        "doc_count": doc_count,
+        "ps_doc_count": ps_doc_count,
         "telegram_vault": is_telegram_configured(),
         "uptime_seconds": int(time.time() - SERVER_START_TIME),
         "time": datetime.now(IST).isoformat(),

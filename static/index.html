@@ -2090,6 +2090,9 @@
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
+          <button onclick="syncReadingOnlyDrive()" id="btn-ro-sync" title="Sync latest PDFs from Cloud Vault" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/35 text-xs font-bold transition">
+            🔄 Sync
+          </button>
           <button onclick="toggleRoViewStyle()" id="btn-ro-view-style" title="Switch Grid / List View" class="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs transition">
             <i data-lucide="layout-grid" class="w-4 h-4"></i>
           </button>
@@ -2191,7 +2194,7 @@
   </nav>
 
   <!-- Client-Side App Logic (Cache-busted for instant mobile updates) -->
-  <script src="/js/app.js?v=20261129_ro2"></script>
+  <script src="/js/app.js?v=20261129_ro3"></script>
   <script>
     lucide.createIcons();
   </script>
