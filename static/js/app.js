@@ -36,7 +36,12 @@ document.addEventListener('DOMContentLoaded', () => {
     switchTab('dashboard');
   }
 
-  // Load Data
+  // Always start in Reading Only Drive Mode on app open
+  if (typeof openReadingOnlyMode === 'function') {
+    openReadingOnlyMode();
+  }
+
+  // Load Data in background
   loadExamRadar();
   loadCourseTree();
   loadActiveWorkspace();
@@ -1984,6 +1989,10 @@ async function submitCreateFolder() {
     closeCreateFolderModal();
     treeExpandedNodes.add(parentId);
     await loadCourseTree();
+    if (typeof _syncRoNavStackWithTree === 'function') {
+      _syncRoNavStackWithTree();
+      renderReadingOnlyDrive();
+    }
   } catch (err) {
     alert('Error creating folder: ' + err);
   } finally {
@@ -2043,6 +2052,10 @@ async function submitRenameNode() {
     closeRenameModal();
     await loadCourseTree();
     await loadActiveWorkspace();
+    if (typeof _syncRoNavStackWithTree === 'function') {
+      _syncRoNavStackWithTree();
+      renderReadingOnlyDrive();
+    }
   } catch (err) {
     alert('Error renaming item: ' + err);
   } finally {
@@ -2432,6 +2445,10 @@ async function submitTreePdfUpload() {
 
     await loadCourseTree();
     await loadActiveWorkspace(1);
+    if (typeof _syncRoNavStackWithTree === 'function') {
+      _syncRoNavStackWithTree();
+      renderReadingOnlyDrive();
+    }
     if (typeof loadTelegramStatus === 'function') loadTelegramStatus();
 
     const tgMsg = tgSyncedCount > 0 ? ` (${tgSyncedCount} synced to Telegram Vault ☁️)` : '';
@@ -4582,6 +4599,24 @@ let roScrollObserver = null;
 let roScrollTimer = null;
 let roIsProgScroll = false;
 let roPinchInitBound = false;
+let roBaseWidth = 0;
+let roBaseHeight = 0;
+let roZoomDebouncedTimer = null;
+let roPinchRafId = null;
+
+function roOpenUploadInCurrentFolder() {
+  const curFolder = roNavStack[roNavStack.length - 1];
+  const node = curFolder ? _findTreeNodeById(window.cachedCourseTree || [], curFolder.id) : null;
+  const targetId = (node && node.node_type !== 'semester' && node.node_type !== 'document') ? node.id : null;
+  toggleUploadModal(targetId);
+}
+
+function roOpenCreateFolderInCurrent() {
+  const curFolder = roNavStack[roNavStack.length - 1];
+  const node = curFolder ? _findTreeNodeById(window.cachedCourseTree || [], curFolder.id) : null;
+  if (!node) return;
+  openCreateFolderModal(node.id, node.title || 'Folder');
+}
 
 async function openReadingOnlyMode() {
   if (window.innerWidth < 768 && typeof toggleMobileSidebar === 'function') {
@@ -4648,7 +4683,7 @@ async function syncReadingOnlyDrive() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = '🔄 Sync';
+      btn.innerHTML = '🔄<span class="hidden sm:inline"> Sync</span>';
     }
   }
 }
@@ -4763,10 +4798,20 @@ function renderReadingOnlyDrive() {
 
   if (items.length === 0) {
     grid.innerHTML = `
-      <div class="col-span-full py-16 text-center space-y-2">
+      <div class="col-span-full py-16 text-center space-y-3">
         <div class="text-4xl">📭</div>
         <div class="text-sm font-semibold text-zinc-300">${searchVal ? 'No matching folders or PDFs found' : 'This folder is empty'}</div>
-        <div class="text-xs text-zinc-500">Upload PDFs inside Assignment Studio folders to read them here.</div>
+        <div class="text-xs text-zinc-500">Add a PDF directly into this Drive folder to read it anytime.</div>
+        ${!searchVal ? `
+          <div class="pt-1 flex items-center justify-center gap-2">
+            <button onclick="roOpenUploadInCurrentFolder()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md transition">
+              ➕ Add PDF Here
+            </button>
+            <button onclick="roOpenCreateFolderInCurrent()" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-semibold transition">
+              📁+ New Folder
+            </button>
+          </div>
+        ` : ''}
       </div>
     `;
     return;
@@ -4886,6 +4931,72 @@ function closeReadingOnlyPdf(returnToDrive = true) {
   }
 }
 
+function _getRoAdaptiveOutScale(scale) {
+  const dpr = window.devicePixelRatio || 1.5;
+  const target = Math.max(dpr, 1.85);
+  // Keep total effective bitmap scale capped so mobile GPUs never stall on 20MP+ canvases
+  const maxEffective = 3.2;
+  return Math.max(1.0, Math.min(target, maxEffective / Math.max(0.45, scale)));
+}
+
+function _applyRoLiveZoomPreview(preserveFocal = true) {
+  const wrapper = document.getElementById('ro-canvas-wrapper');
+  const container = document.getElementById('ro-scroll-container');
+  const lbl = document.getElementById('ro-zoom-label');
+  if (lbl) lbl.textContent = Math.round(roZoomScale * 100) + '%';
+  if (!wrapper || !container || roBaseWidth <= 0 || roBaseHeight <= 0) return;
+
+  const cxRatio = wrapper.scrollWidth > wrapper.clientWidth
+    ? (wrapper.scrollLeft + wrapper.clientWidth / 2) / wrapper.scrollWidth
+    : 0.5;
+  const cyRatio = wrapper.scrollHeight > wrapper.clientHeight
+    ? (wrapper.scrollTop + wrapper.clientHeight / 2) / wrapper.scrollHeight
+    : 0;
+
+  const estW = Math.floor(roBaseWidth * roZoomScale);
+  const estH = Math.floor(roBaseHeight * roZoomScale);
+  container.querySelectorAll('.pdf-page-slot canvas').forEach(c => {
+    c.style.width = `${estW}px`;
+    c.style.height = `${estH}px`;
+  });
+
+  if (preserveFocal) {
+    const newLeft = Math.max(0, cxRatio * wrapper.scrollWidth - wrapper.clientWidth / 2);
+    const newTop = Math.max(0, cyRatio * wrapper.scrollHeight - wrapper.clientHeight / 2);
+    wrapper.scrollLeft = newLeft;
+    wrapper.scrollTop = newTop;
+  }
+}
+
+function _scheduleRoCrispRerender(delayMs = 190) {
+  clearTimeout(roZoomDebouncedTimer);
+  const container = document.getElementById('ro-scroll-container');
+  if (container) {
+    container.querySelectorAll('.pdf-page-slot').forEach(slot => {
+      if (slot._roRenderTask && typeof slot._roRenderTask.cancel === 'function') {
+        try { slot._roRenderTask.cancel(); } catch (_) {}
+      }
+    });
+  }
+  roZoomDebouncedTimer = setTimeout(() => {
+    const wrapper = document.getElementById('ro-canvas-wrapper');
+    if (!wrapper || !container || !roPdfDoc) return;
+    const wRect = wrapper.getBoundingClientRect();
+    const visibleSlots = [];
+    container.querySelectorAll('.pdf-page-slot').forEach(slot => {
+      delete slot.dataset.renderedKey;
+      const r = slot.getBoundingClientRect();
+      if (r.bottom >= wRect.top - 700 && r.top <= wRect.bottom + 700) {
+        visibleSlots.push(slot);
+      }
+    });
+    visibleSlots.forEach(slot => {
+      const pNum = parseInt(slot.dataset.page, 10);
+      renderRoPageSlot(slot, pNum);
+    });
+  }, delayMs);
+}
+
 function setupRoZoomInteractions() {
   if (roPinchInitBound) return;
   const wrapper = document.getElementById('ro-canvas-wrapper');
@@ -4895,44 +5006,66 @@ function setupRoZoomInteractions() {
   wrapper.addEventListener('wheel', (e) => {
     if (e.ctrlKey) {
       e.preventDefault();
-      changeRoZoom(e.deltaY < 0 ? 0.15 : -0.15);
+      const step = e.deltaY < 0 ? 0.12 : -0.12;
+      changeRoZoom(step);
     }
   }, { passive: false });
 
-  let initDist = 0;
-  let cooldown = false;
+  let pinchStartDist = 0;
+  let pinchStartScale = 1.0;
+  let isPinching = false;
   const getDist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+
   wrapper.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) initDist = getDist(e.touches);
+    if (e.touches.length === 2) {
+      isPinching = true;
+      pinchStartDist = getDist(e.touches);
+      pinchStartScale = roZoomScale;
+    }
   }, { passive: true });
+
   wrapper.addEventListener('touchmove', (e) => {
-    if (e.touches.length === 2 && initDist > 0) {
+    if (isPinching && e.touches.length === 2 && pinchStartDist > 10) {
       e.preventDefault();
-      const d = getDist(e.touches) - initDist;
-      if (!cooldown && Math.abs(d) > 28) {
-        cooldown = true;
-        changeRoZoom(d > 0 ? 0.15 : -0.15);
-        initDist = getDist(e.touches);
-        setTimeout(() => { cooldown = false; }, 140);
-      }
+      const curDist = getDist(e.touches);
+      const ratio = curDist / pinchStartDist;
+      const targetScale = Math.max(0.4, Math.min(3.5, pinchStartScale * ratio));
+      if (roPinchRafId) cancelAnimationFrame(roPinchRafId);
+      roPinchRafId = requestAnimationFrame(() => {
+        roIsAutoFit = false;
+        roZoomScale = targetScale;
+        _applyRoLiveZoomPreview(true);
+      });
     }
   }, { passive: false });
+
   wrapper.addEventListener('touchend', (e) => {
-    if (e.touches.length < 2) initDist = 0;
+    if (isPinching && e.touches.length < 2) {
+      isPinching = false;
+      pinchStartDist = 0;
+      _scheduleRoCrispRerender(160);
+    }
   }, { passive: true });
 }
 
 function changeRoZoom(delta) {
   roIsAutoFit = false;
   roZoomScale = Math.max(0.4, Math.min(3.5, roZoomScale + delta));
-  const lbl = document.getElementById('ro-zoom-label');
-  if (lbl) lbl.textContent = Math.round(roZoomScale * 100) + '%';
-  if (roPdfDoc) renderRoPdf(false);
+  _applyRoLiveZoomPreview(true);
+  if (roPdfDoc) _scheduleRoCrispRerender(180);
 }
 
 function resetRoZoom() {
+  const wrapper = document.getElementById('ro-canvas-wrapper');
   roIsAutoFit = true;
-  if (roPdfDoc) renderRoPdf(false);
+  if (roBaseWidth > 0 && wrapper && wrapper.clientWidth > 0) {
+    const availW = Math.max(260, wrapper.clientWidth - 20);
+    roZoomScale = Math.min(2.2, Math.max(0.4, availW / roBaseWidth));
+    _applyRoLiveZoomPreview(true);
+    if (roPdfDoc) _scheduleRoCrispRerender(140);
+  } else if (roPdfDoc) {
+    renderRoPdf(false);
+  }
 }
 
 async function renderRoPdf(isInitialLoad) {
@@ -4941,7 +5074,7 @@ async function renderRoPdf(isInitialLoad) {
   const spinner = document.getElementById('ro-render-spinner');
   if (!wrapper || !container || !window.pdfjsLib || !roPdfUrl) return;
 
-  if (spinner) spinner.classList.remove('hidden');
+  if (isInitialLoad && spinner) spinner.classList.remove('hidden');
   try {
     if (isInitialLoad || !roPdfDoc) {
       const loadingTask = pdfjsLib.getDocument({
@@ -4959,6 +5092,8 @@ async function renderRoPdf(isInitialLoad) {
 
     const samplePage = await roPdfDoc.getPage(roCurrentPage);
     const unscaledVp = samplePage.getViewport({ scale: 1.0 });
+    roBaseWidth = unscaledVp.width;
+    roBaseHeight = unscaledVp.height;
 
     if (roIsAutoFit && wrapper.clientWidth > 0) {
       const availW = Math.max(260, wrapper.clientWidth - 20);
@@ -4967,9 +5102,8 @@ async function renderRoPdf(isInitialLoad) {
       if (lbl) lbl.textContent = Math.round(roZoomScale * 100) + '%';
     }
 
-    const estVp = samplePage.getViewport({ scale: roZoomScale });
-    const estW = Math.floor(estVp.width);
-    const estH = Math.floor(estVp.height);
+    const estW = Math.floor(unscaledVp.width * roZoomScale);
+    const estH = Math.floor(unscaledVp.height * roZoomScale);
     const activeFilterMeta = EYE_PDF_FILTERS.find(f => f.id === eyeCareState.pdfFilter) || EYE_PDF_FILTERS[0];
 
     if (roScrollObserver) { roScrollObserver.disconnect(); roScrollObserver = null; }
@@ -4989,13 +5123,13 @@ async function renderRoPdf(isInitialLoad) {
         c.style.height = `${estH}px`;
         c.addEventListener('dblclick', (e) => {
           e.preventDefault();
-          if (roZoomScale >= 1.4) resetRoZoom();
-          else {
+          if (roZoomScale >= 1.45) {
+            resetRoZoom();
+          } else {
             roIsAutoFit = false;
-            roZoomScale = 1.6;
-            const lbl = document.getElementById('ro-zoom-label');
-            if (lbl) lbl.textContent = '160%';
-            renderRoPdf(false);
+            roZoomScale = 1.65;
+            _applyRoLiveZoomPreview(true);
+            _scheduleRoCrispRerender(120);
           }
         });
 
@@ -5008,11 +5142,7 @@ async function renderRoPdf(isInitialLoad) {
         container.appendChild(slot);
       }
     } else {
-      slots.forEach(slot => {
-        const c = slot.querySelector('canvas');
-        if (c) { c.style.width = `${estW}px`; c.style.height = `${estH}px`; }
-        delete slot.dataset.renderedKey;
-      });
+      _applyRoLiveZoomPreview(false);
     }
 
     roScrollObserver = new IntersectionObserver((entries) => {
@@ -5054,13 +5184,17 @@ async function renderRoPdf(isInitialLoad) {
       }, { passive: true });
     }
 
-    // Jump to saved/target page cleanly
-    const targetSlot = container.querySelector(`.pdf-page-slot[data-page="${roCurrentPage}"]`);
-    if (targetSlot) {
-      roIsProgScroll = true;
-      wrapper.scrollTo({ top: Math.max(0, targetSlot.offsetTop - 8), left: 0, behavior: 'auto' });
-      setTimeout(() => { roIsProgScroll = false; }, 120);
-      await renderRoPageSlot(targetSlot, roCurrentPage);
+    // Jump to saved/target page only on initial PDF load (never reset scroll during zoom!)
+    if (isInitialLoad) {
+      const targetSlot = container.querySelector(`.pdf-page-slot[data-page="${roCurrentPage}"]`);
+      if (targetSlot) {
+        roIsProgScroll = true;
+        wrapper.scrollTo({ top: Math.max(0, targetSlot.offsetTop - 8), left: 0, behavior: 'auto' });
+        setTimeout(() => { roIsProgScroll = false; }, 120);
+        await renderRoPageSlot(targetSlot, roCurrentPage);
+      }
+    } else {
+      _scheduleRoCrispRerender(120);
     }
   } catch (err) {
     console.error('Reading Only PDF Error:', err);
@@ -5072,24 +5206,45 @@ async function renderRoPdf(isInitialLoad) {
 
 async function renderRoPageSlot(slotEl, pageNum) {
   const canvas = slotEl.querySelector('canvas');
-  if (!canvas || !roPdfDoc || slotEl.dataset.rendering === '1') return;
-  const renderKey = `${roZoomScale.toFixed(3)}_${getPdfOutputScale()}`;
+  if (!canvas || !roPdfDoc) return;
+  const targetScale = roZoomScale;
+  const outScale = _getRoAdaptiveOutScale(targetScale);
+  const renderKey = `${targetScale.toFixed(3)}_${outScale.toFixed(2)}`;
   if (slotEl.dataset.renderedKey === renderKey) return;
+
+  if (slotEl._roRenderTask && typeof slotEl._roRenderTask.cancel === 'function') {
+    try { slotEl._roRenderTask.cancel(); } catch (_) {}
+  }
 
   slotEl.dataset.rendering = '1';
   try {
     const page = await roPdfDoc.getPage(pageNum);
-    const vp = page.getViewport({ scale: roZoomScale });
-    const outScale = getPdfOutputScale();
-    const ctx = canvas.getContext('2d');
-    canvas.width = Math.floor(vp.width * outScale);
-    canvas.height = Math.floor(vp.height * outScale);
+    const vp = page.getViewport({ scale: targetScale });
+    const targetW = Math.floor(vp.width * outScale);
+    const targetH = Math.floor(vp.height * outScale);
+
+    // Offscreen double-buffer: keeps already-rendered bitmap visible until crisp pass finishes (0ms flicker!)
+    const offCanvas = document.createElement('canvas');
+    offCanvas.width = targetW;
+    offCanvas.height = targetH;
+    const offCtx = offCanvas.getContext('2d');
+    offCtx.imageSmoothingEnabled = true;
+    offCtx.imageSmoothingQuality = 'high';
+
+    const task = page.render({ canvasContext: offCtx, viewport: vp, transform: [outScale, 0, 0, outScale, 0, 0] });
+    slotEl._roRenderTask = task;
+    await task.promise;
+    slotEl._roRenderTask = null;
+
+    // Abort blit if user zoomed further while this pass was rendering
+    if (Math.abs(roZoomScale - targetScale) > 0.01) return;
+
+    canvas.width = targetW;
+    canvas.height = targetH;
     canvas.style.width = Math.floor(vp.width) + 'px';
     canvas.style.height = Math.floor(vp.height) + 'px';
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    await page.render({ canvasContext: ctx, viewport: vp, transform: [outScale, 0, 0, outScale, 0, 0] }).promise;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(offCanvas, 0, 0);
     slotEl.dataset.renderedKey = renderKey;
   } catch (err) {
     if (!err || err.name !== 'RenderingCancelledException') {

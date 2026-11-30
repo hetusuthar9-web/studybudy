@@ -709,117 +709,6 @@
             </div>
           </div>
         </div>
-
-        <!-- Ingestion Modal (Hidden by Default) -->
-        <!-- Modal: Upload PDF(s) into Course Tree (Supports Bulk Multi-PDF Upload + Custom Folders + Telegram Auto-Sync) -->
-        <div id="modal-upload-tree" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden" onclick="if(event.target === this) toggleUploadModal()">
-          <div class="glass-card rounded-2xl max-w-lg w-full p-6 border border-zinc-700 shadow-2xl space-y-4">
-            <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
-              <div class="flex items-center gap-2">
-                <div class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-300 font-bold">+</div>
-                <div>
-                  <h3 class="text-sm font-bold text-white">Upload PDF(s) to Folder (Bulk Supported)</h3>
-                  <p class="text-[11px] text-zinc-400">Select 1 or multiple PDFs — auto-saves to Telegram Cloud Vault ☁️</p>
-                </div>
-              </div>
-              <button onclick="toggleUploadModal()" class="text-zinc-400 hover:text-white p-1">✕</button>
-            </div>
-
-            <div class="space-y-3 text-xs">
-              <div>
-                <label class="block text-zinc-400 font-semibold mb-1">Target Folder (SEM 3 Course Tree)</label>
-                <select id="upload-folder-select" onchange="syncSubjectFromFolderSelect()" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-emerald-500 font-sans">
-                  <option value="">-- Loading folders... --</option>
-                </select>
-                <input type="hidden" id="upload-subject-select" value="PCE">
-              </div>
-
-              <div id="upload-single-title-wrap">
-                <label class="block text-zinc-400 font-semibold mb-1">Document Title <span class="text-zinc-500 font-normal">(Optional for single PDF; ignored in Bulk mode)</span></label>
-                <input type="text" id="upload-doc-title" placeholder="e.g. P&S Practical 1 (defaults to PDF file name)" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-emerald-500">
-              </div>
-
-              <div>
-                <label class="block text-zinc-400 font-semibold mb-1">Select 1 or Multiple PDF Files (Bulk Upload)</label>
-                <div class="p-3 rounded-xl bg-zinc-950/80 border border-dashed border-zinc-700 hover:border-emerald-500/60 transition">
-                  <input type="file" id="upload-doc-file" accept=".pdf" multiple onchange="handleUploadFilesPreview()" class="w-full text-xs text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500 cursor-pointer">
-                  <div id="upload-files-preview" class="hidden mt-2 pt-2 border-t border-zinc-800/80 max-h-28 overflow-y-auto custom-scroll space-y-1 text-[11px] text-emerald-300"></div>
-                </div>
-              </div>
-
-              <!-- Live Bulk Upload Progress Bar -->
-              <div id="upload-progress-wrap" class="hidden p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/40 space-y-1.5">
-                <div class="flex items-center justify-between text-[11px]">
-                  <span id="upload-progress-text" class="text-emerald-200 font-semibold">Preparing upload...</span>
-                  <span id="upload-progress-count" class="font-mono text-emerald-300">0/0</span>
-                </div>
-                <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-                  <div id="upload-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-300" style="width: 0%;"></div>
-                </div>
-              </div>
-            </div>
-
-            <div class="flex items-center justify-between pt-3 border-t border-zinc-800 gap-2">
-              <span class="text-[11px] text-sky-300/90 flex items-center gap-1">☁️ Telegram Unlimited Vault Sync</span>
-              <div class="flex items-center gap-2">
-                <button onclick="toggleUploadModal()" class="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300">Cancel</button>
-                <button onclick="submitTreePdfUpload()" id="btn-submit-upload" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md transition">Upload PDF(s)</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Modal: Add Subfolder -->
-        <div id="modal-create-folder" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
-          <div class="glass-card rounded-2xl max-w-md w-full p-5 border border-zinc-700 shadow-2xl space-y-4">
-            <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
-              <div class="flex items-center gap-2">
-                <i data-lucide="folder-plus" class="w-5 h-5 text-indigo-400"></i>
-                <h3 class="text-sm font-bold text-white">Create New Subfolder</h3>
-              </div>
-              <button onclick="closeCreateFolderModal()" class="text-zinc-400 hover:text-white p-1">✕</button>
-            </div>
-            <div class="space-y-3 text-xs">
-              <div>
-                <span class="text-zinc-500">Under Parent: </span>
-                <span id="create-folder-parent-title" class="text-indigo-400 font-semibold">PCE</span>
-                <input type="hidden" id="create-folder-parent-id" value="">
-              </div>
-              <div>
-                <label class="block text-zinc-400 font-semibold mb-1">Folder Name</label>
-                <input type="text" id="create-folder-title" placeholder="e.g. Lab Manuals, PYQ Solutions, Chapter 1" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
-              </div>
-            </div>
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
-              <button onclick="closeCreateFolderModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Cancel</button>
-              <button onclick="submitCreateFolder()" id="btn-submit-folder" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">Create Folder</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Modal: Rename Item -->
-        <div id="modal-rename-node" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
-          <div class="glass-card rounded-2xl max-w-md w-full p-5 border border-zinc-700 shadow-2xl space-y-4">
-            <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
-              <div class="flex items-center gap-2">
-                <i data-lucide="edit" class="w-5 h-5 text-indigo-400"></i>
-                <h3 class="text-sm font-bold text-white">Rename Folder / Document</h3>
-              </div>
-              <button onclick="closeRenameModal()" class="text-zinc-400 hover:text-white p-1">✕</button>
-            </div>
-            <div class="space-y-3 text-xs">
-              <input type="hidden" id="rename-node-id" value="">
-              <div>
-                <label class="block text-zinc-400 font-semibold mb-1">New Title</label>
-                <input type="text" id="rename-node-title" placeholder="Enter new name" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
-              </div>
-            </div>
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
-              <button onclick="closeRenameModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Cancel</button>
-              <button onclick="submitRenameNode()" id="btn-submit-rename" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">Save Name</button>
-            </div>
-          </div>
-        </div>
       </section>
 
       <!-- ===================================================================
@@ -2070,7 +1959,7 @@
   <!-- ========================================================================
        DEDICATED "READING ONLY" WINDOW (iPhone Files / Google Drive Style Explorer + Fullscreen Scroll PDF Reader)
        ======================================================================== -->
-  <div id="modal-reading-only" class="fixed inset-0 z-[90] hidden bg-[#09090b] flex flex-col overflow-hidden select-none">
+  <div id="modal-reading-only" class="fixed inset-0 z-[90] bg-[#09090b] flex flex-col overflow-hidden select-none">
     <!-- VIEW 1: Google Drive / iPhone Files Style Folder Explorer -->
     <div id="ro-drive-view" class="flex-1 flex flex-col overflow-hidden">
       <!-- Top Bar -->
@@ -2089,16 +1978,23 @@
           </div>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
-          <button onclick="syncReadingOnlyDrive()" id="btn-ro-sync" title="Sync latest PDFs from Cloud Vault" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/35 text-xs font-bold transition">
-            🔄 Sync
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button onclick="roOpenUploadInCurrentFolder()" id="btn-ro-add-pdf" title="Add / Upload PDF into current folder" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1">
+            <span>➕</span>
+            <span>Add PDF</span>
+          </button>
+          <button onclick="roOpenCreateFolderInCurrent()" id="btn-ro-add-folder" title="New Folder in current Drive folder" class="px-2 sm:px-2.5 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/35 text-xs font-bold transition flex items-center gap-1">
+            <span>📁+</span>
+          </button>
+          <button onclick="syncReadingOnlyDrive()" id="btn-ro-sync" title="Sync latest PDFs from Cloud Vault" class="px-2 sm:px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-emerald-300 border border-zinc-800 text-xs font-bold transition">
+            🔄<span class="hidden sm:inline"> Sync</span>
           </button>
           <button onclick="toggleRoViewStyle()" id="btn-ro-view-style" title="Switch Grid / List View" class="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs transition">
             <i data-lucide="layout-grid" class="w-4 h-4"></i>
           </button>
-          <button onclick="closeReadingOnlyMode()" class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/35 text-xs font-bold transition flex items-center gap-1">
+          <button onclick="closeReadingOnlyMode()" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/35 text-xs font-bold transition flex items-center gap-1">
             <span>✕</span>
-            <span>Cancel</span>
+            <span class="hidden sm:inline">Cancel</span>
           </button>
         </div>
       </header>
@@ -2113,7 +2009,9 @@
 
       <!-- Drive Files & Folders Grid / List -->
       <div class="flex-1 overflow-y-auto custom-scroll p-3 sm:p-6">
-        <div id="ro-drive-grid" class="max-w-5xl mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3"></div>
+        <div id="ro-drive-grid" class="max-w-5xl mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+          <div class="col-span-full py-16 text-center text-xs text-zinc-400 font-mono">📂 Opening Reading Only Drive...</div>
+        </div>
       </div>
     </div>
 
@@ -2157,7 +2055,7 @@
       </header>
 
       <!-- Fullscreen Continuous Scroll Canvas Container -->
-      <div id="ro-canvas-wrapper" class="flex-1 overflow-auto custom-scroll bg-zinc-950 p-1.5 sm:p-4 relative">
+      <div id="ro-canvas-wrapper" style="touch-action: pan-x pan-y;" class="flex-1 overflow-auto custom-scroll bg-zinc-950 p-1.5 sm:p-4 relative">
         <div id="ro-scroll-container" class="min-w-full w-max flex flex-col items-start sm:items-center gap-3 sm:gap-4 mx-auto"></div>
         <div id="ro-render-spinner" class="absolute inset-0 bg-zinc-950/85 flex flex-col items-center justify-center gap-2 hidden">
           <div class="w-7 h-7 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
@@ -2193,8 +2091,115 @@
     </button>
   </nav>
 
+  <!-- Global Upload / Folder / Rename Modals (z-[110] so they work above Reading Only Drive & any tab) -->
+  <div id="modal-upload-tree" class="fixed inset-0 bg-black/75 z-[110] flex items-center justify-center p-4 hidden" onclick="if(event.target === this) toggleUploadModal()">
+    <div class="glass-card rounded-2xl max-w-lg w-full p-5 sm:p-6 border border-zinc-700 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-300 font-bold">+</div>
+          <div>
+            <h3 class="text-sm font-bold text-white">Upload PDF(s) to Drive Folder</h3>
+            <p class="text-[11px] text-zinc-400">Select 1 or multiple PDFs — auto-saves to Telegram Cloud Vault ☁️</p>
+          </div>
+        </div>
+        <button onclick="toggleUploadModal()" class="text-zinc-400 hover:text-white p-1">✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-zinc-400 font-semibold mb-1">Target Folder (SEM 3 Course Tree)</label>
+          <select id="upload-folder-select" onchange="syncSubjectFromFolderSelect()" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-emerald-500 font-sans">
+            <option value="">-- Loading folders... --</option>
+          </select>
+          <input type="hidden" id="upload-subject-select" value="PCE">
+        </div>
+
+        <div id="upload-single-title-wrap">
+          <label class="block text-zinc-400 font-semibold mb-1">Document Title <span class="text-zinc-500 font-normal">(Optional for single PDF; ignored in Bulk mode)</span></label>
+          <input type="text" id="upload-doc-title" placeholder="e.g. P&S Practical 1 (defaults to PDF file name)" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-emerald-500">
+        </div>
+
+        <div>
+          <label class="block text-zinc-400 font-semibold mb-1">Select 1 or Multiple PDF Files (Bulk Upload)</label>
+          <div class="p-3 rounded-xl bg-zinc-950/80 border border-dashed border-zinc-700 hover:border-emerald-500/60 transition">
+            <input type="file" id="upload-doc-file" accept=".pdf" multiple onchange="handleUploadFilesPreview()" class="w-full text-xs text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500 cursor-pointer">
+            <div id="upload-files-preview" class="hidden mt-2 pt-2 border-t border-zinc-800/80 max-h-28 overflow-y-auto custom-scroll space-y-1 text-[11px] text-emerald-300"></div>
+          </div>
+        </div>
+
+        <div id="upload-progress-wrap" class="hidden p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/40 space-y-1.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span id="upload-progress-text" class="text-emerald-200 font-semibold">Preparing upload...</span>
+            <span id="upload-progress-count" class="font-mono text-emerald-300">0/0</span>
+          </div>
+          <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+            <div id="upload-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-300" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-3 border-t border-zinc-800 gap-2">
+        <span class="text-[11px] text-sky-300/90 flex items-center gap-1">☁️ Telegram Unlimited Vault Sync</span>
+        <div class="flex items-center gap-2">
+          <button onclick="toggleUploadModal()" class="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300">Cancel</button>
+          <button onclick="submitTreePdfUpload()" id="btn-submit-upload" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md transition">Upload PDF(s)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-create-folder" class="fixed inset-0 bg-black/75 z-[110] flex items-center justify-center p-4 hidden">
+    <div class="glass-card rounded-2xl max-w-md w-full p-5 border border-zinc-700 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+        <div class="flex items-center gap-2">
+          <i data-lucide="folder-plus" class="w-5 h-5 text-indigo-400"></i>
+          <h3 class="text-sm font-bold text-white">Create New Subfolder</h3>
+        </div>
+        <button onclick="closeCreateFolderModal()" class="text-zinc-400 hover:text-white p-1">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <span class="text-zinc-500">Under Parent: </span>
+          <span id="create-folder-parent-title" class="text-indigo-400 font-semibold">PCE</span>
+          <input type="hidden" id="create-folder-parent-id" value="">
+        </div>
+        <div>
+          <label class="block text-zinc-400 font-semibold mb-1">Folder Name</label>
+          <input type="text" id="create-folder-title" placeholder="e.g. Lab Manuals, PYQ Solutions, Chapter 1" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
+        <button onclick="closeCreateFolderModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Cancel</button>
+        <button onclick="submitCreateFolder()" id="btn-submit-folder" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">Create Folder</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-rename-node" class="fixed inset-0 bg-black/75 z-[110] flex items-center justify-center p-4 hidden">
+    <div class="glass-card rounded-2xl max-w-md w-full p-5 border border-zinc-700 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+        <div class="flex items-center gap-2">
+          <i data-lucide="edit" class="w-5 h-5 text-indigo-400"></i>
+          <h3 class="text-sm font-bold text-white">Rename Folder / Document</h3>
+        </div>
+        <button onclick="closeRenameModal()" class="text-zinc-400 hover:text-white p-1">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <input type="hidden" id="rename-node-id" value="">
+        <div>
+          <label class="block text-zinc-400 font-semibold mb-1">New Title</label>
+          <input type="text" id="rename-node-title" placeholder="Enter new name" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500">
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
+        <button onclick="closeRenameModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Cancel</button>
+        <button onclick="submitRenameNode()" id="btn-submit-rename" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">Save Name</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Client-Side App Logic (Cache-busted for instant mobile updates) -->
-  <script src="/js/app.js?v=20261129_ro4"></script>
+  <script src="/js/app.js?v=20261130_ro5"></script>
   <script>
     lucide.createIcons();
   </script>
